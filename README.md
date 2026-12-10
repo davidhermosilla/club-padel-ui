@@ -7,6 +7,10 @@ El despliegue FTP sube el HTML al tema Inspiro. Para mostrarlo, crea una página
 
 La página llama directamente a la API, igual que `reservas.html`. La interfaz muestra **Editar** y **Eliminar** a usuarios con rol `administrador`. La API valida los permisos de cada operación.
 
+## Jugadores sin pareja para la Liga
+
+Usa `[incluir_html file="jugadores-sin-pareja.html"]` en WordPress. La página llama directamente a la API, como la del Master. La interfaz muestra el teléfono y las acciones de edición y borrado a administradores. Para proteger los datos también en la respuesta HTTP, la API debe omitir los teléfonos al listar para usuarios sin permisos de administrador.
+
 Al final del functions.php añadir 
 ```php
 function usernametojavascript() {

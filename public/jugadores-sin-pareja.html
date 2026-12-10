@@ -1,0 +1,198 @@
+<section id="liga-sin-pareja" aria-labelledby="liga-sp-titulo">
+  <input id="user-info" type="hidden">
+  <input id="role-info" type="hidden">
+  <h2 id="liga-sp-titulo">Jugadores sin pareja para la Liga</h2>
+  <form id="liga-sp-form" style="margin-bottom: 30px">
+    <h3 id="liga-sp-form-titulo">Apuntarse sin pareja</h3>
+    <fieldset id="liga-sp-campos" disabled>
+      <p>
+        <label for="liga-sp-jugador">Nombre del jugador</label>
+        <input id="liga-sp-jugador" type="text" autocomplete="name" required>
+      </p>
+      <p>
+        <label for="liga-sp-telefono">Teléfono</label>
+        <input id="liga-sp-telefono" type="tel" autocomplete="tel" aria-describedby="liga-sp-privacidad" required>
+      </p>
+      <button id="liga-sp-guardar" type="submit">Apuntarme</button>
+      <button id="liga-sp-cancelar" type="button" hidden>Cancelar edición</button>
+    </fieldset>
+  </form>
+
+  <h3 id="liga-sp-listado">Jugadores apuntados</h3>
+  <p id="liga-sp-privacidad">Por protección de datos, el teléfono solo es visible para los administradores. Si necesitas el teléfono de algún jugador, contacta con el club y te lo proporcionará.</p>
+  <button id="liga-sp-recargar" type="button">Recargar listado</button>
+  <p id="liga-sp-estado" role="status"></p>
+  <figure class="wp-block-table is-style-stripes" style="overflow-x: auto">
+    <table aria-labelledby="liga-sp-listado" class="has-text-color" style="color: #1e73be">
+      <thead>
+        <tr>
+          <th scope="col">Jugador</th>
+          <th id="liga-sp-col-telefono" scope="col" hidden>Teléfono</th>
+          <th id="liga-sp-col-acciones" scope="col" hidden>Acciones</th>
+        </tr>
+      </thead>
+      <tbody id="liga-sp-inscritos"></tbody>
+    </table>
+  </figure>
+</section>
+
+<script>
+(() => {
+  const pagina = document.getElementById('liga-sin-pareja');
+  if (!pagina) return;
+
+  const buscar = id => pagina.querySelector('#liga-sp-' + id);
+  const form = buscar('form');
+  const campos = buscar('campos');
+  const jugador = buscar('jugador');
+  const telefono = buscar('telefono');
+  const cancelar = buscar('cancelar');
+  const recargar = buscar('recargar');
+  const inscritos = buscar('inscritos');
+  const estado = buscar('estado');
+  const usuario = pagina.querySelector('#user-info');
+  const rol = pagina.querySelector('#role-info');
+  const apiUrl = 'https://club-padel-api-12f28391bbbd.herokuapp.com';
+  const autorizacion = 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz';
+  const rutaRegistros = '/jugadores-sin-pareja';
+  const torneo = 'Liga';
+  let editando = null;
+  let ocupado = false;
+
+  async function solicitar(ruta, method = 'GET', datos) {
+    const headers = { Authorization: autorizacion, Accept: 'application/json' };
+    const opciones = { method, headers };
+    if (datos) {
+      headers['Content-Type'] = 'application/json';
+      opciones.body = JSON.stringify(datos);
+    }
+    const respuesta = await fetch(apiUrl + ruta, opciones);
+    if (!respuesta.ok) {
+      if (respuesta.status === 409 && ['POST', 'PUT'].includes(method)) {
+        throw new Error('Este jugador ya está apuntado a la Liga.');
+      }
+      if (respuesta.status === 401 || respuesta.status === 403) {
+        throw new Error('La API no autoriza esta operación.');
+      }
+      const error = await respuesta.json().catch(() => null);
+      const mensaje = error?.message ?? error?.mensaje;
+      throw new Error(typeof mensaje === 'string' ? mensaje : 'No se pudo completar la operación.');
+    }
+    if (method === 'GET') return respuesta.json();
+  }
+
+  function cambiarEdicion(registro = null) {
+    editando = registro;
+    form.reset();
+    if (registro) {
+      jugador.value = registro.jugador;
+      telefono.value = registro.telefono ?? '';
+      jugador.focus();
+    }
+    buscar('form-titulo').textContent = registro ? 'Editar inscripción' : 'Apuntarse sin pareja';
+    buscar('guardar').textContent = registro ? 'Guardar cambios' : 'Apuntarme';
+    cancelar.hidden = !registro;
+  }
+
+  async function cargarListado() {
+    const registros = await solicitar(rutaRegistros + '?' + new URLSearchParams({ torneo }));
+    const administrador = rol.value === 'administrador';
+    buscar('col-telefono').hidden = !administrador;
+    buscar('col-acciones').hidden = !administrador;
+    if (!administrador && editando) cambiarEdicion();
+
+    const filas = document.createDocumentFragment();
+    for (const registro of registros) {
+      const fila = filas.appendChild(document.createElement('tr'));
+      fila.insertCell().textContent = registro.jugador;
+      if (!administrador) continue;
+
+      fila.insertCell().textContent = registro.telefono || '—';
+      const acciones = fila.insertCell();
+      if (registro.id == null) continue;
+      const editar = document.createElement('button');
+      editar.type = 'button';
+      editar.textContent = 'Editar';
+      editar.addEventListener('click', () => cambiarEdicion(registro));
+      const eliminar = document.createElement('button');
+      eliminar.type = 'button';
+      eliminar.textContent = 'Eliminar';
+      eliminar.addEventListener('click', () => {
+        if (!window.confirm('¿Eliminar la inscripción de este jugador?')) return;
+        ejecutar(async () => {
+          await solicitar(rutaRegistros + '/' + encodeURIComponent(registro.id), 'DELETE');
+          if (editando?.id === registro.id) cambiarEdicion();
+          return 'Inscripción eliminada.';
+        });
+      });
+      acciones.append(editar, ' ', eliminar);
+    }
+    if (!registros.length) {
+      const celda = filas.appendChild(document.createElement('tr')).insertCell();
+      celda.colSpan = administrador ? 3 : 1;
+      celda.textContent = 'Todavía no hay jugadores apuntados.';
+    }
+    inscritos.replaceChildren(filas);
+  }
+
+  async function ejecutar(guardarCambios) {
+    if (ocupado) return;
+    ocupado = campos.disabled = recargar.disabled = true;
+    const botones = inscritos.querySelectorAll('button');
+    botones.forEach(boton => { boton.disabled = true; });
+    estado.textContent = guardarCambios ? 'Guardando…' : 'Cargando inscripciones…';
+    let mensaje = '';
+    try {
+      if (guardarCambios) mensaje = await guardarCambios();
+      await cargarListado();
+      estado.textContent = mensaje;
+    } catch (error) {
+      const detalle = error instanceof SyntaxError ? 'El servidor devolvió una respuesta no válida.' : error.message;
+      estado.textContent = mensaje ? mensaje + ' No se pudo actualizar el listado. ' + detalle : detalle;
+    } finally {
+      botones.forEach(boton => { boton.disabled = false; });
+      ocupado = campos.disabled = recargar.disabled = false;
+    }
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const datos = { jugador: jugador.value.trim(), telefono: telefono.value.trim(), torneo, categoria: '' };
+    if (!datos.jugador || !datos.telefono) {
+      estado.textContent = 'Introduce el nombre y el teléfono.';
+      return;
+    }
+    ejecutar(async () => {
+      const registro = editando;
+      const ruta = registro ? rutaRegistros + '/' + encodeURIComponent(registro.id) : rutaRegistros;
+      await solicitar(ruta, registro ? 'PUT' : 'POST', datos);
+      cambiarEdicion();
+      return registro ? 'Inscripción actualizada.' : 'Ya estás apuntado a la Liga.';
+    });
+  });
+  cancelar.addEventListener('click', () => cambiarEdicion());
+  async function iniciar() {
+    campos.disabled = recargar.disabled = true;
+    estado.textContent = 'Cargando inscripciones…';
+    rol.value = '';
+    try {
+      const username = (usuario.value || window.wpData?.username || '').trim();
+      if (username) {
+        const datos = await solicitar('/usuarios/buscar?' + new URLSearchParams({ username }));
+        rol.value = String(datos?.rolName || datos?.rol?.nombre || '').trim().toLowerCase();
+      }
+    } catch (error) {
+      rol.value = '';
+    }
+    await ejecutar();
+  }
+
+  recargar.addEventListener('click', iniciar);
+  if (document.readyState === 'loading') {
+    recargar.disabled = true;
+    document.addEventListener('DOMContentLoaded', iniciar, { once: true });
+  } else {
+    iniciar();
+  }
+})();
+</script>
