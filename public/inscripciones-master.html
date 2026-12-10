@@ -1,0 +1,214 @@
+<section id="club-padel-master" aria-labelledby="master-titulo">
+  <input id="user-info" type="hidden">
+  <input id="role-info" type="hidden">
+  <h2 id="master-titulo">Inscripciones al torneo Master</h2>
+  <form id="master-form" style="margin-bottom: 30px">
+    <h3 id="master-form-titulo">Registrar pareja</h3>
+    <fieldset id="master-campos">
+      <p>
+        <label for="master-jugador1">Jugador 1</label>
+        <input id="master-jugador1" name="jugador1" type="text" required>
+      </p>
+      <p>
+        <label for="master-jugador2">Jugador 2</label>
+        <input id="master-jugador2" name="jugador2" type="text" required>
+      </p>
+      <p>
+        <label for="master-categoria">Categoría</label>
+        <select id="master-categoria" name="categoria" required>
+          <option value="">Selecciona una categoría</option>
+          <option>Oro</option>
+          <option>Plata</option>
+          <option>Bronce</option>
+          <option>Cobre</option>
+          <option>Club</option>
+        </select>
+      </p>
+      <button id="master-guardar" type="submit">Registrar pareja</button>
+      <button id="master-cancelar" type="button" hidden>Cancelar edición</button>
+    </fieldset>
+  </form>
+
+  <h3 id="master-listado">Parejas inscritas</h3>
+  <button id="master-recargar" type="button">Recargar listado</button>
+  <p id="master-estado" role="status"></p>
+  <figure class="wp-block-table is-style-stripes" style="overflow-x: auto">
+    <table aria-labelledby="master-listado" class="has-text-color" style="color: #1e73be">
+      <thead>
+        <tr>
+          <th scope="col">Jugador 1</th>
+          <th scope="col">Jugador 2</th>
+          <th scope="col">Categoría</th>
+          <th id="master-acciones" scope="col" hidden>Acciones</th>
+        </tr>
+      </thead>
+      <tbody id="master-inscritos"></tbody>
+    </table>
+  </figure>
+</section>
+
+<script>
+(() => {
+  const pagina = document.getElementById('club-padel-master');
+  if (!pagina) return;
+
+  const buscar = id => pagina.querySelector('#master-' + id);
+  const form = buscar('form');
+  const campos = buscar('campos');
+  const jugador1 = buscar('jugador1');
+  const jugador2 = buscar('jugador2');
+  const categoria = buscar('categoria');
+  const guardar = buscar('guardar');
+  const cancelar = buscar('cancelar');
+  const recargar = buscar('recargar');
+  const inscritos = buscar('inscritos');
+  const estado = buscar('estado');
+  const rol = pagina.querySelector('#role-info');
+  const usuario = pagina.querySelector('#user-info');
+  const apiUrl = 'https://club-padel-api-12f28391bbbd.herokuapp.com';
+  const autorizacion = 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz';
+  const torneo = 'Master';
+  const rutaInscripciones = '/inscripciones-torneo';
+  let editando = null;
+  let ocupado = false;
+
+  async function solicitar(ruta, method = 'GET', datos) {
+    const headers = { Authorization: autorizacion, Accept: 'application/json' };
+    const opciones = { method, headers };
+    if (datos) {
+      headers['Content-Type'] = 'application/json';
+      opciones.body = JSON.stringify(datos);
+    }
+    const respuesta = await fetch(apiUrl + ruta, opciones);
+    if (!respuesta.ok) {
+      if (respuesta.status === 409 && ['POST', 'PUT'].includes(method)) {
+        throw new Error('Esta pareja ya está inscrita en el Master.');
+      }
+      if (respuesta.status === 401 || respuesta.status === 403) {
+        throw new Error('La API no autoriza esta operación.');
+      }
+      const error = await respuesta.json().catch(() => null);
+      const mensaje = error?.message ?? error?.mensaje;
+      throw new Error(typeof mensaje === 'string' ? mensaje : 'No se pudo completar la operación.');
+    }
+    if (method === 'GET') return respuesta.json();
+  }
+
+  function cambiarEdicion(registro = null) {
+    editando = registro;
+    form.reset();
+    if (registro) {
+      jugador1.value = registro.jugador1;
+      jugador2.value = registro.jugador2;
+      categoria.value = registro.categoria ?? '';
+      jugador1.focus();
+    }
+    buscar('form-titulo').textContent = registro ? 'Editar inscripción' : 'Registrar pareja';
+    guardar.textContent = registro ? 'Guardar cambios' : 'Registrar pareja';
+    cancelar.hidden = !registro;
+  }
+
+  async function cargarListado() {
+    const registros = await solicitar(rutaInscripciones + '?' + new URLSearchParams({ torneo }));
+    const esAdmin = rol.value === 'administrador';
+    buscar('acciones').hidden = !esAdmin;
+    const filas = document.createDocumentFragment();
+    for (const registro of registros) {
+      const fila = filas.appendChild(document.createElement('tr'));
+      for (const valor of [registro.jugador1, registro.jugador2, registro.categoria]) {
+        fila.insertCell().textContent = valor || '—';
+      }
+      if (esAdmin) {
+        const acciones = fila.insertCell();
+        const editar = document.createElement('button');
+        editar.type = 'button';
+        editar.textContent = 'Editar';
+        editar.addEventListener('click', () => cambiarEdicion(registro));
+        const eliminar = document.createElement('button');
+        eliminar.type = 'button';
+        eliminar.textContent = 'Eliminar';
+        eliminar.addEventListener('click', () => {
+          if (!window.confirm('¿Eliminar la inscripción de esta pareja?')) return;
+          ejecutar(async () => {
+            await solicitar(rutaInscripciones + '/' + encodeURIComponent(registro.id), 'DELETE');
+            if (editando?.id === registro.id) cambiarEdicion();
+            return 'Inscripción eliminada.';
+          });
+        });
+        acciones.append(editar, ' ', eliminar);
+      }
+    }
+    if (!registros.length) {
+      const celda = filas.appendChild(document.createElement('tr')).insertCell();
+      celda.colSpan = esAdmin ? 4 : 3;
+      celda.textContent = 'Todavía no hay parejas inscritas.';
+    }
+    inscritos.replaceChildren(filas);
+  }
+
+  async function ejecutar(guardarCambios) {
+    if (ocupado) return;
+    ocupado = campos.disabled = recargar.disabled = true;
+    const botones = inscritos.querySelectorAll('button');
+    botones.forEach(boton => { boton.disabled = true; });
+    estado.textContent = guardarCambios ? 'Guardando…' : 'Cargando inscripciones…';
+    let mensaje = '';
+    try {
+      if (guardarCambios) mensaje = await guardarCambios();
+      await cargarListado();
+      estado.textContent = mensaje;
+    } catch (error) {
+      const detalle = error instanceof SyntaxError ? 'El servidor devolvió una respuesta no válida.' : error.message;
+      estado.textContent = mensaje ? mensaje + ' No se pudo actualizar el listado. ' + detalle : detalle;
+    } finally {
+      botones.forEach(boton => { boton.disabled = false; });
+      ocupado = campos.disabled = recargar.disabled = false;
+    }
+  }
+
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const datos = {
+      torneo,
+      jugador1: jugador1.value.trim(),
+      jugador2: jugador2.value.trim(),
+      categoria: categoria.value,
+    };
+    if (!datos.jugador1 || !datos.jugador2) {
+      estado.textContent = 'Introduce el nombre de ambos jugadores.';
+      return;
+    }
+    ejecutar(async () => {
+      const registro = editando;
+      const ruta = registro ? rutaInscripciones + '/' + encodeURIComponent(registro.id) : rutaInscripciones;
+      await solicitar(ruta, registro ? 'PUT' : 'POST', datos);
+      cambiarEdicion();
+      return registro ? 'Inscripción actualizada.' : 'Pareja inscrita en el Master.';
+    });
+  });
+  cancelar.addEventListener('click', () => cambiarEdicion());
+  async function iniciar() {
+    campos.disabled = recargar.disabled = true;
+    estado.textContent = 'Cargando inscripciones…';
+    try {
+      const username = (usuario.value || window.wpData?.username || '').trim();
+      rol.value = '';
+      if (username) {
+        const datos = await solicitar('/usuarios/buscar?' + new URLSearchParams({ username }));
+        rol.value = String(datos?.rolName || datos?.rol?.nombre || '').trim().toLowerCase();
+      }
+    } catch (error) {
+      rol.value = '';
+    }
+    await ejecutar();
+  }
+
+  recargar.addEventListener('click', iniciar);
+  if (document.readyState === 'loading') {
+    campos.disabled = recargar.disabled = true;
+    document.addEventListener('DOMContentLoaded', iniciar, { once: true });
+  } else {
+    iniciar();
+  }
+})();
+</script>

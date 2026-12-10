@@ -1,6 +1,12 @@
 # club-padel-ui
 Respositorio que contiene el codigo HTML para gestionar los usuarios, roles, reservas y pagos a traves del api club-padel-api
 
+## Inscripciones al Master
+
+El despliegue FTP sube el HTML al tema Inspiro. Para mostrarlo, crea una página en WordPress con el shortcode `[incluir_html file="inscripciones-master.html"]`.
+
+La página llama directamente a la API, igual que `reservas.html`. La interfaz muestra **Editar** y **Eliminar** a usuarios con rol `administrador`. La API valida los permisos de cada operación.
+
 Al final del functions.php añadir 
 ```php
 function usernametojavascript() {
