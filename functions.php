@@ -174,7 +174,7 @@ add_action('wp_head', function () {
 });
 
 // Internal booking notification helper. Only the server-side booking gateway calls this
-// after a confirmed operation; there is no public wp_ajax mail/address lookup endpoint.
+// after a confirmed operation. The temporary, authenticated legacy handlers below support rollback.
 function club_padel_enviar_correo_reserva($para, $asunto, $pista, $fecha, $hora, $tipo) {
     $para = sanitize_email($para);
     $asunto = sanitize_text_field($asunto);
@@ -345,6 +345,35 @@ END:VCALENDAR";
         }
     }
 }
+
+
+// Compatibility for already-loaded reservation pages and emergency HTML rollback.
+// No anonymous email and no arbitrary recipients. Retire after the new page is verified.
+function mi_funcion_enviar_correo() {
+    $actor = wp_get_current_user();
+    $para = sanitize_email($_POST['para'] ?? '');
+    if (!is_user_logged_in() || !$para || strcasecmp($para, $actor->user_email) !== 0) {
+        wp_send_json_error(array('message'=>'Operación no permitida'),403);
+    }
+    $tipo=sanitize_text_field($_POST['tipo']??'reserva');
+    $asunto=$tipo==='cancelacion'?'Cancelación de tu reserva en Club Pádel Andújar':'Confirmación de tu reserva en Club Pádel Andújar';
+    $enviado=club_padel_enviar_correo_reserva($para,$asunto,$_POST['pista']??'',$_POST['fecha']??'',$_POST['hora']??'',$tipo);
+    wp_send_json_success(array('enviado'=>$enviado));
+}
+add_action('wp_ajax_enviar_correo_custom','mi_funcion_enviar_correo');
+
+function obtener_email_usuario() {
+    $actor=wp_get_current_user();
+    $username=sanitize_text_field($_POST['username']??'');
+    if(!is_user_logged_in()||$username===''||
+        (strcasecmp($username,$actor->user_login)!==0&&!in_array('administrator',(array)$actor->roles,true))){
+        wp_send_json_error(array('message'=>'Operación no permitida'),403);
+    }
+    $user=get_user_by('login',$username);
+    if(!$user)wp_send_json_error('Usuario no encontrado',404);
+    wp_send_json_success(array('email'=>$user->user_email,'nombre'=>$user->display_name,'telefono'=>get_user_meta($user->ID,'first_name',true)));
+}
+add_action('wp_ajax_obtener_email_usuario','obtener_email_usuario');
 
 // functions.php de tu tema hijo
 function incluir_html_desde_fichero($atts) {
