@@ -16,16 +16,20 @@ class FakeResponse {
     public function header($name,$value) { $this->headers[$name]=$value; }
 }
 class FakeRequest {
-    private $params;
-    public function __construct($params = array()) { $this->params=$params; }
+    private $params,$method,$body;
+    public function __construct($params = array(),$method='GET',$body=null) { $this->params=$params; $this->method=$method; $this->body=$body; }
     public function get_param($k) { return $this->params[$k] ?? null; }
+    public function get_method(){return $this->method;}
+    public function get_json_params(){return $this->body;}
 }
 $allowed=false; $loggedIn=false; $requests=array(); $queue=array(); $transients=array(); $routes=array();
 function add_action(...$a) {}
 function add_shortcode(...$a) {}
 function register_rest_route($ns,$path,$args) { global $routes; $routes[$path]=$args; }
 function is_user_logged_in() { global $loggedIn; return $loggedIn; }
-function current_user_can($cap) { global $allowed,$loggedIn; return $cap==='read' ? $loggedIn : $allowed && $cap==='manage_options'; }
+function current_user_can($cap,$id=null) { global $allowed,$loggedIn; return $cap==='read' ? $loggedIn : $allowed && ($cap==='manage_options'||($cap==='read_post'&&in_array($id,array(3732,2012),true))); }
+function get_post_type($id){return 'page';}
+function get_post_status($id){return 'private';}
 function wp_get_current_user() { global $loggedIn; return (object) array('user_login'=>$loggedIn?'socio-fixture':''); }
 function is_wp_error($v) { return $v instanceof WP_Error; }
 function wp_parse_url($u) { return parse_url($u); }
@@ -44,6 +48,7 @@ function wp_safe_remote_request($url,$args) {
     return array_shift($queue);
 }
 function response($status,$data) { return array('response'=>array('code'=>$status),'body'=>json_encode($data)); }
+function actor($role='administrador',$name='socio-fixture'){return response(200,array('username'=>$name,'rolName'=>$role,'email'=>'hidden@example.invalid'));}
 $count=0;
 function check($ok,$msg) {
     global $count;
@@ -111,7 +116,7 @@ fwrite(STDOUT,"PASS: $count assertions (PHP; simulated WordPress HTTP/session).\
 
 $routes=array();
 Club_Padel_Resultados_Pilot::global_routes();
-check(count($routes)===7,'Global gateway exposes exactly 7 named GET routes');
+check(count($routes)===9,'Global gateway exposes exactly 9 named GET routes');
 foreach($routes as $route) check($route['methods']==='GET','No global writes');
 $loggedIn=false;$allowed=false;
 $n=count($requests);
@@ -142,3 +147,58 @@ $n=count($requests);$v=Club_Padel_Resultados_Pilot::global_read('admin',new Fake
 check(is_wp_error($v)&&count($requests)===$n,'No generic proxy');
 check(count($queue)===0,'All global fixtures used');
 fwrite(STDOUT,"PASS: $count combined assertions (pilot and global PHP).\\n");
+
+$loggedIn=false;$allowed=false;$n=count($requests);
+$v=Club_Padel_Resultados_Pilot::global_read('buscar-reserva',new FakeRequest(array('fecha'=>'22/12/2026')));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n,'Guest denied private reservation search');
+$loggedIn=true;
+$v=Club_Padel_Resultados_Pilot::global_read('informe-fechas',new FakeRequest(array('fecha'=>'22/12/2026')));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n,'Ordinary member denied private financial report');
+$allowed=true;
+$v=Club_Padel_Resultados_Pilot::global_read('buscar-reserva',new FakeRequest(array('fecha'=>'31/02/2026')));
+check(is_wp_error($v)&&$v->data['status']===400&&count($requests)===$n,'Invalid calendar date fails');
+$queue[]=actor();
+$queue[]=response(200,array(array('usuario'=>array('username'=>'fixture','email'=>'hidden@example.invalid'),'pista'=>array('id'=>1,'nombre'=>'Pista 1'),'fechaReserva'=>'22/12/2026','concepto'=>'fixture','secret'=>'hidden')));
+$v=Club_Padel_Resultados_Pilot::global_read('buscar-reserva',new FakeRequest(array('fecha'=>'22/12/2026')));
+check(!is_wp_error($v)&&$requests[count($requests)-1][0]==='https://api.example.invalid/reservas/buscar?fecha=22%2F12%2F2026','Authorized date query, fixed upstream path');
+check($v->data[0]['usuario']===array('username'=>'fixture')&&!isset($v->data[0]['secret']),'Private search display fields only');
+$report=array('totalPagosContado'=>2,'totalPagosTarjeta'=>3,'totalGastos'=>1,'totalPistasPagosContado'=>2,'totalPistasPagosTarjeta'=>3,'totalTiendaPagosContado'=>0,'totalTiendaPagosTarjeta'=>0,'totalBarPagosContado'=>0,'totalBarPagosTarjeta'=>0,'pagos'=>array(array('id'=>1,'detalle'=>'fixture','cantidad'=>2,'metodoPago'=>'Contado','fechaPago'=>'22/12/2026','account'=>'hidden')),'gastos'=>array(),'secret'=>'hidden');
+$queue[]=actor();$queue[]=response(200,$report);
+$v=Club_Padel_Resultados_Pilot::global_read('informe-fechas',new FakeRequest(array('fecha'=>'22/12/2026')));
+check(!is_wp_error($v)&&$v->data['totalPagosContado']===2&&!isset($v->data['secret'])&&!isset($v->data['pagos'][0]['account']),'Financial display field allowlist, no extra private data');
+unset($report['totalGastos']);$queue[]=actor();$queue[]=response(200,$report);
+$v=Club_Padel_Resultados_Pilot::global_read('informe-fechas',new FakeRequest(array('fecha'=>'22/12/2026')));
+check(is_wp_error($v),'Incomplete financial data fails safely, never substitutes zero');
+check(count($queue)===0,'All phase 2 fixtures used');
+fwrite(STDOUT,"PASS $count combined assertions (including private read pages).\n");
+
+$routes=array();Club_Padel_Resultados_Pilot::admin_routes();
+check(count($routes)===21,'21 exact administrative operations');
+check($routes['/gestion/liga-eliminar']['methods']==='DELETE','Delete verb fixed');
+$loggedIn=false;$allowed=false;$n=count($requests);
+$v=Club_Padel_Resultados_Pilot::admin_dispatch('liga-eliminar',new FakeRequest(array('id'=>1),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n,'Guest denied before API call');
+$loggedIn=true;$queue[]=actor('deportista');
+$v=Club_Padel_Resultados_Pilot::admin_dispatch('liga-eliminar',new FakeRequest(array('id'=>1),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+1,'Non-admin API role denied; no delete performed');
+$queue[]=actor('administrador','other-user');
+$v=Club_Padel_Resultados_Pilot::admin_dispatch('ligas-listar',new FakeRequest());
+check(is_wp_error($v)&&$v->data['status']===403,'Mismatched API identity denied');
+$queue[]=actor('administrador');$queue[]=response(200,array(array('id'=>3,'nombre'=>'Fixture league','fechaInicio'=>'2026-01-01','fechaFin'=>'2026-01-02','current'=>false,'private'=>'hidden')));
+$v=Club_Padel_Resultados_Pilot::admin_dispatch('ligas-listar',new FakeRequest());
+check(!is_wp_error($v)&&$v->data[0]['id']===3&&!isset($v->data[0]['private']),'API administrator can read management even without WP administrator capability');
+$n=count($requests);
+$v=Club_Padel_Resultados_Pilot::admin_dispatch('liga-eliminar',new FakeRequest(array('id'=>1),'GET'));
+check(is_wp_error($v)&&$v->data['status']===405&&count($requests)===$n,'Wrong verb denied before lookup');
+$queue[]=actor();$n=count($requests);
+$v=Club_Padel_Resultados_Pilot::admin_dispatch('division-crear',new FakeRequest(array(),'POST',array('nombre'=>'Fixture','rolId'=>1)));
+check(is_wp_error($v)&&$v->data['status']===400&&count($requests)===$n+1,'Unexpected request field rejected before mutation');
+$queue[]=actor();$queue[]=response(201,array('id'=>10,'private'=>'hidden'));
+$v=Club_Padel_Resultados_Pilot::admin_dispatch('division-crear',new FakeRequest(array(),'POST',array('nombre'=>'Fixture division')));
+check($v->data===array('ok'=>true),'Authorized mock mutation returns no sensitive data');
+$last=$requests[count($requests)-1];check($last[0]==='https://api.example.invalid/divisiones'&&$last[1]['method']==='POST'&&json_decode($last[1]['body'],true)===array('nombre'=>'Fixture division'),'Fixed path and validated body');
+$queue[]=actor();$queue[]=response(401,array());$n=count($requests);
+$v=Club_Padel_Resultados_Pilot::admin_dispatch('resultado-eliminar',new FakeRequest(array('id'=>10),'DELETE'));
+check(is_wp_error($v)&&count($requests)===$n+2,'Mutation 401 is not replayed');
+check(count($queue)===0,'All admin fixtures used');
+fwrite(STDOUT,"PASS $count combined assertions (including API-role admin and mocked mutations).\n");
