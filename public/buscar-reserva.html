@@ -97,8 +97,6 @@
   </div>
 
   <script>
-    const API_URL = "https://club-padel-api-12f28391bbbd.herokuapp.com";
-    const AUTH_HEADER = 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz';
 
     // Helpers de fecha
     function toDDMMYYYY(inputDate) {
@@ -158,6 +156,7 @@
         dom: "lrtip",
         responsive: true,
         columnDefs: [
+          { targets: '_all', render: $.fn.dataTable.render.text() },
           { responsivePriority: 1, targets: 1 }, // Fecha Reserva
           { responsivePriority: 2, targets: 3 }, // Hora
           { responsivePriority: 3, targets: 2 }, // Pista
@@ -181,9 +180,7 @@
       }
       try{
         $("#loading").show();
-        const res = await fetch(`${API_URL}/reservas/buscar?fecha=${encodeURIComponent(fechaDDMMYYYY)}`, {
-          headers:{ 'Authorization': AUTH_HEADER, 'Content-Type':'application/json' }
-        });
+        const res = await ClubPadelApi.response('buscar-reserva',{fecha:fechaDDMMYYYY});
         if(!res.ok) throw new Error("HTTP "+res.status);
         const data = await res.json();
         return data;
