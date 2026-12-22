@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Club Pádel - Piloto resultados
  * Description: Consulta aislada de resultados con la sesión de WordPress y JWT solo en el servidor.
- * Version: 0.1.0
+ * Version: 0.2.0
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
@@ -194,12 +194,8 @@ final class Club_Padel_Resultados_Pilot {
             return '<p>Esta página de pruebas requiere una sesión de WordPress con permiso.</p>';
         }
         if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
-        // Same DataTables versions as the existing results page; use the WordPress jQuery instance.
-        wp_enqueue_style('cp-results-dt', 'https://cdn.datatables.net/1.13.8/css/jquery.dataTables.min.css', array(), '1.13.8');
-        wp_enqueue_style('cp-results-dtr', 'https://cdn.datatables.net/responsive/2.5.0/css/responsive.dataTables.min.css', array('cp-results-dt'), '2.5.0');
-        wp_enqueue_script('cp-results-dt', 'https://cdn.datatables.net/1.13.8/js/jquery.dataTables.min.js', array('jquery'), '1.13.8', true);
-        wp_enqueue_script('cp-results-dtr', 'https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js', array('cp-results-dt'), '2.5.0', true);
-        wp_enqueue_script('cp-results-pilot', plugins_url('resultados.js', __FILE__), array('cp-results-dtr'), '0.1.0', true);
+        // Self-contained table: no jQuery/DataTables dependency, no collisions with the theme.
+        wp_enqueue_script('cp-results-pilot', plugins_url('resultados.js', __FILE__), array(), '0.2.0', true);
         wp_add_inline_script('cp-results-pilot', 'window.clubPadelResultsPilot = ' . wp_json_encode(array(
             'ligas' => rest_url(self::NS . '/ligas'),
             'divisiones' => rest_url(self::NS . '/divisiones'),
