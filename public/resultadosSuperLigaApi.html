@@ -132,8 +132,6 @@
 </div>
 
 <script>
-  const API_BASE = 'https://club-padel-api-12f28391bbbd.herokuapp.com';
-  const AUTH_HEADER = { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' };
 
   let divisionMap = {};
   let dataTable;
@@ -145,14 +143,12 @@
   }
 
   function cargarLigas() {
-    $.ajax({
-      url: `${API_BASE}/ligas`,
-      headers: AUTH_HEADER,
+    ClubPadelApi.ajax('ligas', {
       success: function(ligas) {
         const select = $('#filtro-liga');
         select.empty();
         ligas.forEach(l => {
-          select.append(`<option value="${l.id}" ${l.current ? 'selected' : ''}>${l.nombre}</option>`);
+          select.append($('<option>').val(l.id).prop('selected', !!l.current).text(l.nombre));
           if (l.current) ligaActualId = l.id;
         });
         cargarDivisiones();
@@ -167,16 +163,14 @@
   }
 
   function cargarDivisiones() {
-    $.ajax({
-      url: `${API_BASE}/divisiones`,
-      headers: AUTH_HEADER,
+    ClubPadelApi.ajax('divisiones', {
       success: function(divisiones) {
         const select = $('#filtro-division');
         select.empty().append('<option value="">Todas</option>');
         divisiones.forEach(d => {
           divisionMap[d.id] = d.nombre;
           if (!mostrarDivisionEnCombo(d.nombre)) return;
-          select.append(`<option value="${d.id}">${d.nombre}</option>`);
+          select.append($('<option>').val(d.id).text(d.nombre));
         });
       }
     });
@@ -189,9 +183,8 @@
   function cargarResultados(ligaId) {
     if (!ligaId) return;
 
-    $.ajax({
-      url: `${API_BASE}/resultados/liga/${ligaId}`,
-      headers: AUTH_HEADER,
+    ClubPadelApi.ajax('resultados', {
+      params: { liga_id: ligaId },
       success: function(resultados) {
         const filtroDivision = $('#filtro-division').val();
         const filtrados = filtroDivision ? resultados.filter(r => r.division.id == filtroDivision) : resultados;
@@ -230,6 +223,7 @@
       pageLength: 10,
       lengthMenu: [10, 25, 50, 100],
       columnDefs: [
+        { targets: '_all', render: $.fn.dataTable.render.text() },
         { targets: 0, className: 'control', orderable: false },
         { targets: 1, className: 'col-division' },
         { targets: 2, className: 'col-p1' },
