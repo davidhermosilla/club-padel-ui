@@ -438,7 +438,9 @@
         return null;
       }
 
-      var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
+      let canManageReservations = false;
+      let bookingUsername = "";
+      let bookingRole = "";
       const scheduleContainer = document.getElementById("schedule-container");
       const timeSlots = [
         { time: "16:30 - 18:00" },
@@ -476,12 +478,11 @@
       // Cargar días extraordinarios desde la API
       function cargarDiasExtraordinarios() {
         return new Promise((resolve, reject) => {
-          $.ajax({
-            url: api_url + "/dias-extraordinarios",
+          ClubPadelApi.bookingAjax($,{
+            operation: "dias",
             type: "GET",
             headers: {
               "Content-Type": "application/json",
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             dataType: "json",
             success: function (data) {
@@ -503,7 +504,7 @@
         });
       }
 
-      const DEFAULT_ADMIN_USER = "clubpadelandujar";
+      
 
       function renderUsuariosCombo() {
         const input = document.getElementById("user-select-modal");
@@ -526,7 +527,7 @@
         const defaultUser = usuariosDisponibles.find(
           (usuario) =>
             String(usuario.username).trim().toLowerCase() ===
-            DEFAULT_ADMIN_USER.toLowerCase(),
+            String(bookingUsername || "").trim().toLowerCase(),
         );
 
         if (defaultUser) {
@@ -538,8 +539,6 @@
           )
         ) {
           input.value = seleccionAnterior;
-        } else if (usuariosDisponibles.length > 0) {
-          input.value = usuariosDisponibles[0].username;
         } else {
           input.value = "";
         }
@@ -549,11 +548,10 @@
 
       function cargarUsuariosCombo() {
         return new Promise((resolve) => {
-          $.ajax({
-            url: api_url + "/usuarios",
+          ClubPadelApi.bookingAjax($,{
+            operation: "usuarios",
             type: "GET",
             headers: {
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             success: function (usuarios) {
               usuariosDisponibles = (usuarios || [])
@@ -591,51 +589,34 @@
       }
 
       async function cargarRolUsuario() {
-        var username = document.getElementById("user-info").value;
-
-        // Primero cargar los días extraordinarios
         await cargarDiasExtraordinarios();
-
-        $.ajax({
-          url: api_url + "/usuarios/buscar?username=" + username,
-          type: "GET",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
-          },
-          dataType: "json",
-          success: function (data) {
-            // Limpiar el input hidden de roleName
-            $("#role-info").empty();
-            usuarioSesionId =
-              data?.id ?? data?.usuarioId ?? data?.userId ?? null;
-            document
-              .getElementById("role-info")
-              .setAttribute("value", data.rolName);
-            if (
-              data.rolName === "administrador" ||
-              data.rolName === "entrenador"
-            ) {
-              cargarUsuariosCombo();
-            }
-
-            cargaPrincipal();
-          },
-          error: function (xhr, status, error) {
-            console.error("Error al obtener datos de la API:", error);
-            cargaPrincipal();
-          },
-        });
+        try {
+          const data = await ClubPadelApi.booking("contexto");
+          bookingUsername = data.username;
+          document.getElementById("user-info").value = bookingUsername;
+          usuarioSesionId = data.userId;
+          canManageReservations = data.canManageReservations === true;
+          // The screen's management mode derives only from WordPress authorization.
+          const role = canManageReservations ? "administrador" :
+            (String(data.rolName).toLowerCase() === "administrador" ? "deportista" : data.rolName);
+          bookingRole = role || "";
+          document.getElementById("role-info").setAttribute("value", role || "");
+          if (canManageReservations) await cargarUsuariosCombo();
+        } catch (error) {
+          bookingUsername = "";
+          bookingRole = "";
+          canManageReservations = false;
+        }
+        cargaPrincipal();
       }
 
       function obtenerReservas(todayDay) {
         return new Promise((resolve, reject) => {
-          $.ajax({
-            url: api_url + "/reservas/buscar?fecha=" + todayDay,
+          ClubPadelApi.bookingAjax($,{
+            operation: canManageReservations ? "agenda-admin" : "agenda", params: {fecha: todayDay},
             type: "GET",
             headers: {
               "Content-Type": "application/json",
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             dataType: "json",
             success: function (data) {
@@ -654,12 +635,11 @@
             resolve(null);
             return;
           }
-          $.ajax({
-            url: api_url + "/reservas/" + reservaId,
+          ClubPadelApi.bookingAjax($,{
+            operation: "detalle", params: {id: reservaId},
             type: "GET",
             headers: {
               "Content-Type": "application/json",
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             dataType: "json",
             success: function (data) {
@@ -684,9 +664,9 @@
               return;
             }
             const usernameSesion =
-              document.getElementById("user-info").value || "";
+              bookingUsername || "";
             const rolenameSesion = (
-              document.getElementById("role-info").value || ""
+              bookingRole || ""
             )
               .trim()
               .toLowerCase();
@@ -788,7 +768,7 @@
         const yyyy = selectedDate.getFullYear();
         const diaId = `${dd}/${mm}/${yyyy}`;
         const slotEl = document.getElementById(
-          `${pistaId}_${diaId}_${slotTime}`,
+          `${pistaId}_${diaId}_${ClubPadelApi.escapeHtml(slotTime)}`,
         );
         const telefono =
           slotEl && slotEl.dataset && slotEl.dataset.telefono
@@ -796,17 +776,16 @@
             : "";
 
         document.getElementById("title-details").innerHTML = `
-				<h2>Pista ${pistaNombre} - ${slotTime}</h2>
-				<h3>Reservada por ${reservaUser} con telefono ${telefono}</h3>
+				<h2>Pista ${ClubPadelApi.escapeHtml(pistaNombre)} - ${ClubPadelApi.escapeHtml(slotTime)}</h2>
+				<h3>Reservada por ${ClubPadelApi.escapeHtml(reservaUser)} con telefono ${ClubPadelApi.escapeHtml(telefono)}</h3>
 			`;
 
         // Mostrar concepto si eres administrador
-        if (document.getElementById("role-info").value === "administrador") {
-          $.ajax({
-            url: api_url + "/reservas/" + reservaId,
+        if (bookingRole === "administrador") {
+          ClubPadelApi.bookingAjax($,{
+            operation: "detalle", params: {id: reservaId},
             type: "GET",
             headers: {
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             success: function (reservaData) {
               const conceptoDiv = document.getElementById(
@@ -826,12 +805,11 @@
         }
 
         // Obtener pagos
-        $.ajax({
-          url: api_url + "/reservas/" + reservaId + "/pagos",
+        ClubPadelApi.bookingAjax($,{
+          operation: "pagos", params: {id: reservaId},
           type: "GET",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           dataType: "json",
           success: function (pagosResponse) {
@@ -841,8 +819,8 @@
               row.innerHTML = `
 							<td></td>
 							<td>${pago.cantidad}</td>
-							<td>${pago.metodoPago}</td>
-							<td>${pago.detalle || ""}</td>
+							<td>${ClubPadelApi.escapeHtml(pago.metodoPago)}</td>
+							<td>${ClubPadelApi.escapeHtml(pago.detalle || "")}</td>
 							<td><button class="delete-payment" data-id="${
                 pago.id
               }">Eliminar Pago</button></td>
@@ -859,11 +837,10 @@
               "Total de Pagos: " + total + "€";
 
             // Obtener y mostrar gastos
-            $.ajax({
-              url: api_url + "/reservas/" + reservaId + "/gastos",
+            ClubPadelApi.bookingAjax($,{
+              operation: "gastos", params: {id: reservaId},
               type: "GET",
               headers: {
-                Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
               },
               success: function (gastosResponse) {
                 let totalExpenses = 0;
@@ -872,8 +849,8 @@
                   row.innerHTML = `
 									<td></td>
 									<td>-${gasto.cantidad}</td>
-									<td>${gasto.metodo}</td>
-									<td>${gasto.detalle || ""}</td>
+									<td>${ClubPadelApi.escapeHtml(gasto.metodo)}</td>
+									<td>${ClubPadelApi.escapeHtml(gasto.detalle || "")}</td>
 									<td><button class="delete-expense" data-id="${
                     gasto.id
                   }">Eliminar Gasto</button></td>
@@ -926,12 +903,11 @@
       }
 
       function agregarGasto(reservaId, gasto) {
-        $.ajax({
-          url: api_url + "/reservas/" + reservaId + "/gastos",
+        ClubPadelApi.bookingAjax($,{
+          operation: "gasto-crear", params: {id: reservaId},
           type: "PUT",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           contentType: "application/json",
           data: JSON.stringify(gasto),
@@ -953,12 +929,11 @@
         var pistaId = document.getElementById("pistaIdPago").value;
         var pistaNombre = document.getElementById("pistaNombre").value;
         var slotTime = document.getElementById("slotTimePago").value;
-        $.ajax({
-          url: api_url + "/reservas/" + reservaId + "/pagos",
+        ClubPadelApi.bookingAjax($,{
+          operation: "pago-crear", params: {id: reservaId},
           type: "PUT",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           contentType: "application/json",
           data: JSON.stringify(pago),
@@ -975,12 +950,11 @@
         var pistaId = document.getElementById("pistaIdPago").value;
         var pistaNombre = document.getElementById("pistaNombre").value;
         var slotTime = document.getElementById("slotTimePago").value;
-        $.ajax({
-          url: api_url + "/reservas/" + reservaId + "/pagos/" + pagoId,
+        ClubPadelApi.bookingAjax($,{
+          operation: "pago-eliminar", params: {id: reservaId, payment_id: pagoId},
           type: "DELETE",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           success: function () {
             mostrarPagos(reservaId, pistaId, pistaNombre, slotTime);
@@ -995,12 +969,11 @@
         var pistaId = document.getElementById("pistaIdPago").value;
         var pistaNombre = document.getElementById("pistaNombre").value;
         var slotTime = document.getElementById("slotTimePago").value;
-        $.ajax({
-          url: api_url + "/reservas/" + reservaId + "/gastos/" + gastoId,
+        ClubPadelApi.bookingAjax($,{
+          operation: "gasto-eliminar", params: {id: reservaId, payment_id: gastoId},
           type: "DELETE",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           success: function () {
             mostrarPagos(reservaId, pistaId, pistaNombre, slotTime);
@@ -1012,98 +985,28 @@
       }
 
       function cancelarReserva(slot) {
-        const skipValidationFlag =
-          document.getElementById("role-info").value === "administrador";
-        $.ajax({
-          url:
-            api_url +
-            "/reservas/" +
-            slot.dataset.reserva +
-            "?skipValidation=" +
-            skipValidationFlag,
+        ClubPadelApi.bookingAjax($,{
+          operation: "cancelar", params: {id: slot.dataset.reserva},
           type: "DELETE",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           contentType: "application/json",
           success: function () {
             slot.className = "time-slot";
             slot.innerHTML = "<span>Disponible</span></br><span></span>";
             slot.dataset.estado = "Disponible";
-            const username = slot.dataset.username;
+            datosReservas = (datosReservas || []).filter(r=>String(r.reservaId)!==String(slot.dataset.reserva));
             slot.dataset.username = "";
             slot.dataset.reserva = "";
             slot.dataset.concepto = "";
 
             if (
-              document.getElementById("role-info").value === "administrador"
+              bookingRole === "administrador"
             ) {
               ocultarPagos();
             }
 
-            // Obtener email y enviar correo de cancelación solo si NO es administrador
-            const rolUsuarioActual = document.getElementById("role-info").value;
-
-            if (rolUsuarioActual !== "administrador") {
-              const pistaNombre = slot.dataset.pistaNombre;
-              const slotTime = slot.dataset.time;
-              const selectedDate = new Date(
-                document.getElementById("reservation-date").value,
-              );
-              const dia = `${String(selectedDate.getDate()).padStart(
-                2,
-                "0",
-              )}/${String(selectedDate.getMonth() + 1).padStart(
-                2,
-                "0",
-              )}/${selectedDate.getFullYear()}`;
-              const [horaInicio, horaFin] = slotTime
-                .split("-")
-                .map((str) => str.trim());
-
-              // 1. Obtener el email del usuario
-              fetch(club_ajaxurl, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/x-www-form-urlencoded",
-                },
-                body: new URLSearchParams({
-                  action: "obtener_email_usuario",
-                  username: username,
-                }),
-              })
-                .then((res) => res.json())
-                .then((data) => {
-                  if (data.success) {
-                    const email = data.data.email;
-
-                    // 2. Enviar el correo de cancelación
-                    return fetch(club_ajaxurl, {
-                      method: "POST",
-                      headers: {
-                        "Content-Type": "application/x-www-form-urlencoded",
-                      },
-                      body: new URLSearchParams({
-                        action: "enviar_correo_custom",
-                        para: email,
-                        asunto:
-                          "Cancelación de tu reserva en Club Pádel Andújar",
-                        pista: pistaNombre,
-                        fecha: dia,
-                        hora: `${horaInicio} - ${horaFin}`,
-                        tipo: "cancelacion",
-                      }),
-                    });
-                  }
-                })
-                .catch((error) => {
-                  console.error(
-                    "Error al enviar correo de cancelación:",
-                    error,
-                  );
-                });
-            }
           },
           error: function (xhr, status, error) {
             const msg =
@@ -1137,7 +1040,7 @@
         const dia = `${dd}/${mm}/${yyyy}`;
 
         const rolActual = String(
-          document.getElementById("role-info").value || "",
+          bookingRole || "",
         )
           .trim()
           .toLowerCase();
@@ -1155,12 +1058,11 @@
           concepto: concepto,
         };
 
-        $.ajax({
-          url: api_url + "/reservas",
+        ClubPadelApi.bookingAjax($,{
+          operation: "crear",
           type: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           contentType: "application/json",
           data: JSON.stringify(reservaRequest),
@@ -1168,29 +1070,34 @@
             // 🔄 Actualizar UI como antes
             const reservaIdCreada = dataResponse?.id ?? dataResponse?.reservaId;
             const usernameSesion =
-              document.getElementById("user-info").value || "";
+              bookingUsername || "";
 
             const reservaProvisional = {
               reservaId: reservaIdCreada,
-              userName: username,
-              concepto: concepto,
+              userName: dataResponse?.userName || username,
+              concepto: dataResponse?.concepto || concepto,
+              creadaPorRol: dataResponse?.creadaPorRol,
+              telefono: dataResponse?.telefono,
             };
 
+            datosReservas = (datosReservas || []).filter(r=>r.reservaId !== reservaIdCreada);
+            datosReservas.push({...reservaProvisional,pistaId:Number(slot.dataset.pista),slotTime:slot.dataset.time});
+            if(dataResponse?.notification_sent === false) console.warn("Reserva confirmada, correo no confirmado.");
             configurarTimeSlot(
               slot,
               reservaProvisional,
               usernameSesion,
-              document.getElementById("role-info").value || "",
+              bookingRole || "",
             );
             sincronizarSlotTrasCrearReserva(
               slot,
               reservaIdCreada,
-              username,
-              concepto,
+              dataResponse?.userName || username,
+              dataResponse?.concepto || concepto,
             );
 
             if (
-              document.getElementById("role-info").value === "administrador"
+              bookingRole === "administrador"
             ) {
               mostrarPagos(
                 slot.dataset.reserva,
@@ -1200,47 +1107,6 @@
               );
             }
 
-            // ✉️ Obtener email y enviar correo sin interrumpir la interfaz (solo si NO es administrador)
-            const rolUsuarioActual = document.getElementById("role-info").value;
-
-            if (rolUsuarioActual !== "administrador") {
-              const usernameEmail = username;
-              fetch(club_ajaxurl, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/x-www-form-urlencoded",
-                },
-                body: new URLSearchParams({
-                  action: "obtener_email_usuario",
-                  username: usernameEmail,
-                }),
-              })
-                .then((res) => res.json())
-                .then((data) => {
-                  if (data.success && data.data.email) {
-                    const email = data.data.email;
-                    fetch(club_ajaxurl, {
-                      method: "POST",
-                      headers: {
-                        "Content-Type": "application/x-www-form-urlencoded",
-                      },
-                      body: new URLSearchParams({
-                        action: "enviar_correo_custom",
-                        para: email,
-                        asunto:
-                          "Confirmación de tu reserva en Club Pádel Andújar",
-                        pista: slot.dataset.pistaNombre,
-                        fecha: dia,
-                        hora: `${horaInicio} - ${horaFin}`,
-                        tipo: "reserva",
-                      }),
-                    });
-                  }
-                })
-                .catch((error) => {
-                  console.error("Error al enviar correo de reserva:", error);
-                });
-            }
           },
           error: function (xhr, status, error) {
             alert(xhr.responseJSON.message);
@@ -1277,7 +1143,7 @@
         datosPista.forEach((pista) => {
           const header = document.createElement("div");
           header.className = "pista-header";
-          header.innerHTML = `${pista.nombre}<br>(${pista.ubicacion})`;
+          header.innerHTML = `${ClubPadelApi.escapeHtml(pista.nombre)}<br>(${ClubPadelApi.escapeHtml(pista.ubicacion)})`;
           scheduleContainer.appendChild(header);
         });
       }
@@ -1338,8 +1204,8 @@
 
       function obtenerDatosUsuario() {
         return {
-          username: document.getElementById("user-info").value,
-          rolename: document.getElementById("role-info").value,
+          username: bookingUsername,
+          rolename: bookingRole,
         };
       }
 
@@ -1376,35 +1242,14 @@
               ? reserva.concepto
               : "";
           const reservaId = reserva?.reservaId ?? reserva?.id ?? "";
-          timeSlot.innerHTML = `<span>Reservada</span><br><span>${
-            userNameReserva
-          }</span>${
-            conceptoReserva ? `<br><span>${conceptoReserva}</span>` : ""
+          timeSlot.innerHTML = `<span>Reservada</span><br><span>${ClubPadelApi.escapeHtml(userNameReserva)}</span>${
+            conceptoReserva ? `<br><span>${ClubPadelApi.escapeHtml(conceptoReserva)}</span>` : ""
           }`;
           timeSlot.dataset.estado = "Reservada";
           timeSlot.dataset.reserva = reservaId;
           timeSlot.dataset.username = userNameReserva;
           timeSlot.dataset.concepto = conceptoReserva;
-          timeSlot.dataset.telefono = "";
-          // 1. Obtener el telefono del usuario
-          fetch(club_ajaxurl, {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-              action: "obtener_email_usuario",
-              username: userNameReserva,
-            }),
-          })
-            .then((res) => res.json())
-            .then((data) => {
-              if (data.success) {
-                const telefono = data.data.telefono;
-                timeSlot.dataset.telefono = telefono;
-              }
-            })
-            .catch((error) => {
-              console.error("Error al obtener el telefono:", error);
-            });
+          timeSlot.dataset.telefono = canManageReservations ? String(reserva.telefono || "") : "";
 
           timeSlot.className =
             username !== "" ? "time-slot-booked" : "time-slot-booked-no-user";
@@ -1470,10 +1315,12 @@
           alert("Debes iniciar sesion para realizar una reserva.");
           return;
         }
-        const rolename = document.getElementById("role-info").value;
+        const rolename = bookingRole;
 
         if (rolename === "administrador") {
           slotPendienteAdmin = timeSlot;
+          document.getElementById("user-select-modal").value =
+            usuariosDisponibles.some((u)=>u.username === bookingUsername) ? bookingUsername : "";
           document.getElementById("modal-reserva-admin").style.display = "flex";
         } else {
           anadirReserva(timeSlot, username);
@@ -1621,7 +1468,7 @@
           obtenerReservas(selectedFormatedDate)
             .then((data) => {
               datosReservas = data;
-              console.log(datosReservas);
+              
 
               if (esDiaEspecial(selectedFormatedDate, day)) {
                 // Sábado (6), Domingo (0) o día extraordinario
@@ -1680,13 +1527,12 @@
         obtenerReservas(currentDate)
           .then((data) => {
             datosReservas = data;
-            console.log(datosReservas);
-            $.ajax({
-              url: api_url + "/pistas",
+            
+            ClubPadelApi.bookingAjax($,{
+              operation: canManageReservations ? "pistas-admin" : "pistas",
               type: "GET",
               headers: {
                 "Content-Type": "application/json",
-                Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
               },
               dataType: "json",
               success: function (data) {
@@ -1696,7 +1542,7 @@
                   return 0;
                 });
                 if (
-                  document.getElementById("role-info").value !== "administrador"
+                  bookingRole !== "administrador"
                 ) {
                   datosPista = datosPista.filter((p) => p.nombre !== "BAR");
                 }
@@ -1728,11 +1574,8 @@
           });
       }
 
-      document
-        .getElementById("user-info")
-        .addEventListener("userReady", function (event) {
-          cargarRolUsuario();
-        });
+      // The session is obtained from the server, not from the legacy hidden field.
+      cargarRolUsuario();
 
       document
         .getElementById("confirmar-reserva-admin")
@@ -1771,3 +1614,4 @@
     </script>
   </body>
 </html>
+

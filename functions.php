@@ -173,16 +173,16 @@ add_action('wp_head', function () {
     <?php
 });
 
-function mi_funcion_enviar_correo() {
-    $para = sanitize_email($_POST['para']);
-    $asunto = sanitize_text_field($_POST['asunto']);
-    $pista = sanitize_text_field($_POST['pista'] ?? 'No especificada');
-    $fecha = sanitize_text_field($_POST['fecha'] ?? 'No especificada');
-    $hora = sanitize_text_field($_POST['hora'] ?? 'No especificada');
-    $tipo = sanitize_text_field($_POST['tipo'] ?? 'reserva');
-
-    $logo_url = 'https://clubpadelandujar.com/wp-content/uploads/2024/04/116427407_923408374806546_5151967727359459574_n.jpg';
-
+// Internal booking notification helper. Only the server-side booking gateway calls this
+// after a confirmed operation; there is no public wp_ajax mail/address lookup endpoint.
+function club_padel_enviar_correo_reserva($para, $asunto, $pista, $fecha, $hora, $tipo) {
+    $para = sanitize_email($para);
+    $asunto = sanitize_text_field($asunto);
+    $pista = sanitize_text_field($pista);
+    $fecha = sanitize_text_field($fecha);
+    $hora = sanitize_text_field($hora);
+    $tipo = sanitize_text_field($tipo);
+    if (!is_email($para) || !in_array($tipo, array('reserva','cancelacion'), true)) return false;
     $titulo = $tipo === 'cancelacion' ? 'Reserva Cancelada' : 'Reserva Confirmada';
     $mensaje_principal = $tipo === 'cancelacion'
         ? "Lamentamos informarte que tu reserva ha sido cancelada:"
@@ -190,9 +190,12 @@ function mi_funcion_enviar_correo() {
     $color_fondo = $tipo === 'cancelacion' ? '#b30000' : '#003f7f';
 
     // Separar hora de inicio y fin
-    list($hora_inicio, $hora_fin) = array_map('trim', explode('-', $hora));
-    $inicio = DateTime::createFromFormat('d/m/Y H:i', "$fecha $hora_inicio");
-    $fin = DateTime::createFromFormat('d/m/Y H:i', "$fecha $hora_fin");
+    $horas = array_map('trim', explode('-', $hora));
+    if (count($horas) !== 2) return false;
+    list($hora_inicio, $hora_fin) = $horas;
+    $inicio = DateTime::createFromFormat('!d/m/Y H:i', "$fecha $hora_inicio");
+    $fin = DateTime::createFromFormat('!d/m/Y H:i', "$fecha $hora_fin");
+    if (!$inicio || !$fin || $fin <= $inicio) return false;
 	
 	$inicio_str = $inicio->format('Ymd\THis'); // sin la Z
 	$fin_str = $fin->format('Ymd\THis');       // sin la Z
@@ -233,12 +236,21 @@ END:VALARM
 END:VEVENT
 END:VCALENDAR";
 
-        $upload_dir = wp_upload_dir();
-        $ics_file = $upload_dir['basedir'] . '/reserva_' . uniqid() . '.ics';
-        file_put_contents($ics_file, $ics_content);
-        $attachments[] = $ics_file;
+        $tmp = tempnam(sys_get_temp_dir(), 'club-reserva-');
+        if ($tmp !== false) {
+            $ics_file = $tmp . '.ics';
+            if (rename($tmp, $ics_file) && file_put_contents($ics_file, $ics_content) !== false) {
+                $attachments[] = $ics_file;
+            } elseif (file_exists($tmp)) {
+                unlink($tmp);
+            }
+        }
     }
 
+    $pista_html = esc_html($pista);
+    $fecha_html = esc_html($fecha);
+    $hora_html = esc_html($hora);
+    $calendar_url = esc_url($calendar_url);
     // Construir HTML del mensaje
     $mensaje_html = "
     <html>
@@ -300,9 +312,9 @@ END:VCALENDAR";
           <p>Hola,</p>
           <p>$mensaje_principal</p>
           <table class='reserva-table'>
-            <tr><th>Pista</th><td>$pista</td></tr>
-            <tr><th>Fecha</th><td>$fecha</td></tr>
-            <tr><th>Hora</th><td>$hora</td></tr>
+            <tr><th>Pista</th><td>$pista_html</td></tr>
+            <tr><th>Fecha</th><td>$fecha_html</td></tr>
+            <tr><th>Hora</th><td>$hora_html</td></tr>
           </table>";
 
     if ($calendar_url) {
@@ -325,34 +337,13 @@ END:VCALENDAR";
         'Reply-To: contacto@clubpadelandujar.com'
     ];
 
-    $enviado = wp_mail($para, $asunto, $mensaje_html, $headers, $attachments);
-
-    // Borrar archivo temporal si se usó
-    if (!empty($ics_file) && file_exists($ics_file)) {
-        unlink($ics_file);
+    try {
+        return wp_mail($para, $asunto, $mensaje_html, $headers, $attachments);
+    } finally {
+        if (!empty($ics_file) && file_exists($ics_file)) {
+            unlink($ics_file);
+        }
     }
-
-    wp_send_json_success(['enviado' => $enviado]);
-}
-
-add_action('wp_ajax_enviar_correo_custom', 'mi_funcion_enviar_correo');
-add_action('wp_ajax_nopriv_enviar_correo_custom', 'mi_funcion_enviar_correo');
-
-add_action('wp_ajax_obtener_email_usuario', 'obtener_email_usuario');
-
-function obtener_email_usuario() {
-    if (!isset($_POST['username'])) {
-        wp_send_json_error('Username no enviado');
-    }
-
-    $username = sanitize_text_field($_POST['username']);
-    $user = get_user_by('login', $username);
-
-    if (!$user) {
-        wp_send_json_error('Usuario no encontrado');
-    }
-
-    wp_send_json_success(['email' => $user->user_email, 'nombre' => $user->display_name, 'telefono' => get_user_meta( $user->ID, 'first_name', true )]);
 }
 
 // functions.php de tu tema hijo
@@ -369,3 +360,4 @@ function incluir_html_desde_fichero($atts) {
     return '<!-- No se encontró el archivo HTML -->';
 }
 add_shortcode('incluir_html', 'incluir_html_desde_fichero');
+

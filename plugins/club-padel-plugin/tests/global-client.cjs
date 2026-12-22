@@ -1,9 +1,10 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const origin='https://club.example.invalid';const calls=[];let failOnce=true,nonceNum=0;
-const config={routes:{ligas:origin+'/ligas',resultados:origin+'/resultados',clasificacion:origin+'/clasificacion','mis-reservas':origin+'/mis-reservas','buscar-reserva':origin+'/buscar-reserva','informe-fechas':origin+'/informe-fechas',bad:'https://other.invalid/private'},session:origin+'/wp-admin/admin-ajax.php',management:origin+'/gestion'};
+const config={routes:{ligas:origin+'/ligas',resultados:origin+'/resultados',clasificacion:origin+'/clasificacion','mis-reservas':origin+'/mis-reservas','buscar-reserva':origin+'/buscar-reserva','informe-fechas':origin+'/informe-fechas',bad:'https://other.invalid/private'},session:origin+'/wp-admin/admin-ajax.php',management:origin+'/gestion',booking:origin+'/booking'};
 const context={window:{clubPadelApiConfig:config},location:{href:origin+'/',origin},URL,console,fetch:async(url,opts)=>{
  const u=new URL(String(url));calls.push({url:u.href,opts});
  if(u.pathname.endsWith('admin-ajax.php'))return {ok:true,json:async()=>({success:true,data:{nonce:'fixture-'+(++nonceNum)}})};
+ if(u.pathname==='/booking/cancelar')return {ok:false,status:401,json:async()=>({message:'fixture denied'})};
  if(u.pathname==='/gestion/resultado-eliminar')return {ok:false,status:401,json:async()=>({message:'fixture denied'})};
  if(u.pathname==='/mis-reservas'&&failOnce){failOnce=false;return {ok:false,status:403,json:async()=>({})};}
  return {ok:true,status:200,json:async()=>[{id:1}]};
@@ -33,6 +34,10 @@ await api.manageAjax(jq,{url:'/usuarios/buscar-por-roles?roles=socio%20propietar
 await api.manageAjax(jq,{url:'/usuarios/7/cuotas/21',type:'DELETE'});assert.ok(calls[calls.length-1].url.endsWith('cuota-eliminar?user_id=7&cuota_id=21'));
 await api.manageAjax(jq,{url:'/dias-extraordinarios',type:'GET'});assert.ok(calls[calls.length-1].url.endsWith('dias-listar'));
 n=calls.length;await assert.rejects(api.manageAjax(jq,{url:'/usuarios',type:'DELETE'}));await assert.rejects(api.manageAjax(jq,{url:'https://other.invalid/ligas',type:'GET'}));assert.equal(calls.length,n,'Unlisted or external routes never requested');
+await api.booking('agenda',{fecha:'22/12/2026'});assert.ok(calls[calls.length-1].url.endsWith('agenda?fecha=22%2F12%2F2026'));assert.deepEqual(Object.keys(calls[calls.length-1].opts.headers),[]);
+await api.booking('crear',{}, {username:'fixture',pistaId:1,fechaReserva:'22/12/2026',horaInicio:'16:30',horaFin:'18:00'});assert.equal(calls[calls.length-1].opts.method,'POST');
+n=calls.length;await assert.rejects(api.booking('cancelar',{id:20,skipValidation:true}),e=>e.status===401);assert.equal(calls.length,n+1);assert.ok(!calls[calls.length-1].url.includes('skipValidation'));
+await assert.rejects(api.booking('liberar',{id:'1?other=2'}));
 assert.equal(api.escapeHtml('<x "a" \'b\'>'),'&lt;x &quot;a&quot; &#39;b&#39;&gt;');
 assert.ok(calls.every(x=>!Object.keys(x.opts.headers||{}).some(k=>k.toLowerCase()==='authorization')));
 console.log('PASS: shared client plus named management operations, strict origin, no replay of mutations and HTML escaping.');
