@@ -227,10 +227,10 @@
         dt.clear();
         for (const r of rows) {
           dt.row.add([
-            r.division || "",
-            r.jugador1 || "",
+            ClubPadelApi.escapeHtml(r.division || ""),
+            ClubPadelApi.escapeHtml(r.jugador1 || ""),
             r.puntos1 === undefined || r.puntos1 === null ? "" : r.puntos1,
-            r.jugador2 || "",
+            ClubPadelApi.escapeHtml(r.jugador2 || ""),
             r.puntos2 === undefined || r.puntos2 === null ? "" : r.puntos2,
             r.puntos_pareja === undefined || r.puntos_pareja === null
               ? ""
@@ -257,15 +257,11 @@
       }
 
       async function loadDefaultFiles() {
-        const api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
-        const authHeader = "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz";
         try {
           // intentar cargar divisiones para mostrar nombre de división
           let mapaDivisiones = {};
           try {
-            const dres = await fetch(api_url + "/divisiones", {
-              headers: { Authorization: authHeader },
-            });
+            const dres = await ClubPadelApi.response('divisiones');
             if (dres.ok) {
               const divs = await dres.json();
               (divs || []).forEach((d) => (mapaDivisiones[d.id] = d.nombre));
@@ -274,9 +270,7 @@
             /* ignore */
           }
 
-          const res = await fetch(api_url + "/parejas", {
-            headers: { Authorization: authHeader },
-          });
+          const res = await ClubPadelApi.response('puntos-parejas');
           if (res.ok) {
             const data = await res.json();
             const lista = Array.isArray(data) ? data : [];
