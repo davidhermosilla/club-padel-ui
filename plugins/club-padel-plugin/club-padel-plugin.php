@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Club Pádel Plugin
  * Description: Pasarela segura entre WordPress y la API del Club Pádel Andújar.
- * Version: 0.5.0
+ * Version: 0.6.0
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
@@ -12,6 +12,7 @@ final class Club_Padel_Plugin {
     public static function boot() {
         add_action('rest_api_init', array(__CLASS__, 'global_routes'));
         add_action('rest_api_init', array(__CLASS__, 'admin_routes'));
+        add_action('rest_api_init', array(__CLASS__, 'booking_routes'));
         add_action('wp_enqueue_scripts', array(__CLASS__, 'global_client'));
         add_action('wp_ajax_cp_api_session', array(__CLASS__, 'global_session'));
         add_action('wp_ajax_nopriv_cp_api_session', array(__CLASS__, 'global_session'));
@@ -73,7 +74,7 @@ final class Club_Padel_Plugin {
         return self::parse_tokens($res, $tokens['refresh']);
     }
 
-    private static function get($path, $expect_object = false) {
+    private static function get($path, $expect_object = false, $allow_not_found = false) {
         $conf = self::config();
         if (is_wp_error($conf)) return $conf;
         $key = self::cache_key($conf);
@@ -90,6 +91,7 @@ final class Club_Padel_Plugin {
             set_transient($key, $tokens, DAY_IN_SECONDS);
             $res = self::http($conf, $path, 'GET', null, $tokens['access']);
         }
+        if ($allow_not_found && !is_wp_error($res) && wp_remote_retrieve_response_code($res) === 404) return new WP_Error('cp_api_user_missing','Usuario no encontrado.',array('status'=>404));
         if (is_wp_error($res) || wp_remote_retrieve_response_code($res) !== 200) return self::error();
         $rows = json_decode(wp_remote_retrieve_body($res), true);
         if (!is_array($rows) || ($expect_object ? array_values($rows) === $rows : array_values($rows) !== $rows)) return self::error();
@@ -185,13 +187,13 @@ final class Club_Padel_Plugin {
 
     public static function global_client() {
         // This is static, cache-safe configuration. The user-specific nonce is retrieved only when a protected action is invoked.
-        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.5.0', false);
+        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.6.0', false);
         $routes = array();
         foreach (array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas','mis-reservas','buscar-reserva','informe-fechas') as $route) {
             $routes[$route] = rest_url(self::GLOBAL_NS.'/'.$route);
         }
         wp_add_inline_script('cp-global-api','window.clubPadelApiConfig = '.wp_json_encode(array(
-            'routes'=>$routes,'session'=>admin_url('admin-ajax.php'),'management'=>rest_url(self::GLOBAL_NS.'/gestion')
+            'routes'=>$routes,'session'=>admin_url('admin-ajax.php'),'management'=>rest_url(self::GLOBAL_NS.'/gestion'),'booking'=>rest_url(self::GLOBAL_NS.'/booking')
         ), JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';','before');
     }
 
@@ -374,6 +376,246 @@ final class Club_Padel_Plugin {
 
     private static function admin_invalid($status=400) {
         return new WP_Error('cp_admin_invalid','Operación de gestión no permitida o parámetros no válidos.',array('status'=>$status));
+    }
+
+    private static function booking_specs() {
+        return array(
+            'pistas'=>array('GET',true),'dias'=>array('GET',true),'agenda'=>array('GET',true),
+            'contexto'=>array('GET',false),'pistas-admin'=>array('GET',false),'agenda-admin'=>array('GET',false),
+            'usuarios'=>array('GET',false),'detalle'=>array('GET',false),
+            'crear'=>array('POST',false),'cerrar'=>array('POST',false),
+            'cancelar'=>array('DELETE',false),'liberar'=>array('DELETE',false),
+            'pagos'=>array('GET',false),'gastos'=>array('GET',false),
+            'pago-crear'=>array('PUT',false),'gasto-crear'=>array('PUT',false),
+            'pago-eliminar'=>array('DELETE',false),'gasto-eliminar'=>array('DELETE',false)
+        );
+    }
+
+    public static function booking_routes(){
+        foreach(self::booking_specs() as $op=>$spec){
+            register_rest_route(self::GLOBAL_NS,'/booking/'.$op,array(
+                'methods'=>$spec[0],
+                'permission_callback'=>$spec[1]?'__return_true':array(__CLASS__,'global_member_allowed'),
+                'callback'=>function($request)use($op){return self::booking_dispatch($op,$request);}
+            ));
+        }
+    }
+
+    private static function booking_actor(){
+        if(!self::global_member_allowed())return self::admin_invalid(403);
+        $wp=wp_get_current_user();if(empty($wp->user_login))return self::admin_invalid(403);
+        $actor=self::get('/usuarios/buscar?username='.rawurlencode($wp->user_login),true,true);
+        // Existing API behavior creates a new deportista when a logged-in member first books.
+        // Only a verified 404 permits this unprivileged self-booking fallback.
+        if(is_wp_error($actor)){
+            if($actor->get_error_code()!=='cp_api_user_missing')return $actor;
+            return array('username'=>$wp->user_login,'userId'=>null,'rolName'=>'deportista',
+                'canManageReservations'=>false,'canBulkReservations'=>false);
+        }
+        if(!is_string($actor['username']??null)||strcasecmp($actor['username'],$wp->user_login)!==0)return self::admin_invalid(403);
+        $roles=(array)($wp->roles??array());
+        $sports=self::clean_name($actor['rolName']??null);
+        $admin=in_array('administrator',$roles,true);
+        $trainer=in_array('entrenador',$roles,true)&&strcasecmp(trim($sports),'entrenador')===0;
+        return array('username'=>$actor['username'],'userId'=>self::id($actor['userId']??null)?:null,'rolName'=>$sports,
+            'canManageReservations'=>$admin,'canBulkReservations'=>$admin||$trainer);
+    }
+
+    private static function booking_response($result){
+        if(is_wp_error($result))return $result;
+        $r=rest_ensure_response($result);$r->header('Cache-Control','private, no-store, max-age=0');return $r;
+    }
+
+    private static function phone_for($name){
+        if(!is_string($name)||$name==='')return '';
+        $user=get_user_by('login',$name);
+        return $user?self::clean_name(get_user_meta($user->ID,'first_name',true)):'';
+    }
+
+    private static function booking_agenda($rows,$admin){
+        $out=array();
+        foreach($rows as $r){
+            if(!is_array($r))return self::error();
+            if(!$admin&&strcasecmp(self::clean_name($r['pistaNombre']??null),'BAR')===0)continue;
+            $id=self::id($r['reservaId']??null);$pista=self::id($r['pistaId']??null);
+            if($id===false||$pista===false)return self::error();
+            $d=array('reservaId'=>$id,'pistaId'=>$pista);
+            foreach(array('pistaNombre','userName','concepto','creadaPorRol','horaInicio','slotTime') as $k)$d[$k]=self::clean_name($r[$k]??null);
+            if($admin)$d['telefono']=self::phone_for($d['userName']);
+            $out[]=$d;
+        }
+        return $out;
+    }
+
+    private static function booking_reservation($id){
+        $r=self::get('/reservas/'.$id,true);
+        if(is_wp_error($r))return $r;
+        if(self::id($r['id']??$r['reservaId']??null)!==$id||!is_string($r['usuario']['username']??null))return self::error();
+        return $r;
+    }
+
+    private static function booking_detail_projection($r,$admin=false){
+        $d=array('id'=>self::id($r['id']??$r['reservaId']??null)?:null,
+            'userName'=>self::clean_name($r['usuario']['username']??null),
+            'pistaNombre'=>self::clean_name($r['pista']['nombre']??null),
+            'creadaPorRol'=>self::clean_name($r['usuario']['rol']['nombre']??null));
+        foreach(array('fechaReserva','horaInicio','horaFin','concepto') as $k)$d[$k]=self::clean_name($r[$k]??null);
+        if($admin)$d['telefono']=self::phone_for($d['userName']);
+        return $d;
+    }
+
+    private static function booking_payment_projection($rows,$type){
+        if(!is_array($rows[$type]??null)||array_values($rows[$type])!==$rows[$type])return self::error();
+        $out=array();
+        foreach($rows[$type] as $r){
+            if(!is_array($r)||self::id($r['id']??null)===false||!is_numeric($r['cantidad']??null))return self::error();
+            $method=$type==='pagos'?'metodoPago':'metodo';
+            $out[]=array('id'=>self::id($r['id']),'cantidad'=>0+$r['cantidad'],'detalle'=>self::clean_name($r['detalle']??null),
+                $method=>self::clean_name($r[$method]??null));
+        }
+        return array($type=>$out);
+    }
+
+    private static function booking_payload($body,$actor,$bulk){
+        if(!is_array($body)||array_diff(array_keys($body),array('username','pistaId','fechaReserva','horaInicio','horaFin','concepto')))return self::admin_invalid();
+        $pistaId=self::id($body['pistaId']??null);$date=self::date_arg($body['fechaReserva']??null);
+        $hi=$body['horaInicio']??null;$hf=$body['horaFin']??null;
+        $concepto=self::club_text($body['concepto']??'',500,false);
+        if($pistaId===false||$date===false||!is_string($hi)||!is_string($hf)||$concepto===false)return self::admin_invalid();
+        $admin=$actor['canManageReservations'];
+        $username=$actor['username'];
+        $requested=$body['username']??$username;
+        if(!is_string($requested))return self::admin_invalid();
+        if(strcasecmp($requested,$username)!==0){
+            if(!$admin||$bulk)return self::admin_invalid(403);
+            $requested=self::club_text($requested,100);
+            if($requested===false)return self::admin_invalid();
+            $target=self::get('/usuarios/buscar?username='.rawurlencode($requested),true);
+            if(is_wp_error($target)||!is_string($target['username']??null)||strcasecmp($target['username'],$requested)!==0)return self::admin_invalid(403);
+            $username=$target['username'];
+        }
+        $court=self::get('/pistas/'.$pistaId,true);
+        if(is_wp_error($court)||self::id($court['id']??null)!==$pistaId)return self::admin_invalid(400);
+        $name=self::clean_name($court['nombre']??null);
+        if(strcasecmp($name,'BAR')===0&&(!$admin||$bulk))return self::admin_invalid(403);
+        $zone=new DateTimeZone('Europe/Madrid');
+        $dt=DateTimeImmutable::createFromFormat('!d/m/Y H:i',$date.' '.$hi,$zone);
+        if(!$dt||$dt->format('d/m/Y H:i')!==$date.' '.$hi)return self::admin_invalid();
+        $special=self::get('/dias-extraordinarios');if(is_wp_error($special))return $special;
+        $weekend=in_array((int)$dt->format('N'),array(6,7),true);
+        foreach($special as $day)if(is_array($day)&&($day['fecha']??null)===$date)$weekend=true;
+        $slots=$weekend?array('09:00 - 10:30','10:30 - 12:00','12:00 - 13:30','16:30 - 18:00','18:00 - 19:30','19:30 - 21:00'):
+            array('16:30 - 18:00','18:00 - 19:30','19:30 - 21:00','21:00 - 22:30');
+        if(!in_array($hi.' - '.$hf,$slots,true)|| (strcasecmp($name,'BAR')===0&&$hi.' - '.$hf!==$slots[0]))return self::admin_invalid();
+        if(!$admin&&$dt<=new DateTimeImmutable('now',$zone))return self::admin_invalid(412);
+        if(!$admin&&!$bulk)$concepto=strcasecmp($actor['rolName'],'entrenador')===0?'Clase de Pádel':'';
+        return array('username'=>$username,'pistaId'=>$pistaId,'fechaReserva'=>$date,'horaInicio'=>$hi,'horaFin'=>$hf,'concepto'=>$concepto);
+    }
+
+    private static function booking_write($path,$method,$body=null,$expect_object=false){
+        $conf=self::config();if(is_wp_error($conf))return $conf;
+        $key=self::cache_key($conf);$tokens=get_transient($key);
+        if(!is_array($tokens)||empty($tokens['access'])){
+            $tokens=self::login($conf);if(is_wp_error($tokens))return $tokens;
+            set_transient($key,$tokens,DAY_IN_SECONDS);
+        }
+        $r=self::http($conf,$path,$method,$body,$tokens['access']);
+        if(is_wp_error($r))return self::error();
+        $status=wp_remote_retrieve_response_code($r);
+        if($status===401)delete_transient($key);
+        // No retries of writes. Only known validation failures can expose the short API message.
+        if($status<200||$status>=300){
+            $message='La operación no pudo confirmarse. Actualiza el calendario antes de volver a intentarlo.';
+            if(in_array($status,array(400,406,409,412,422),true)){
+                $json=json_decode(wp_remote_retrieve_body($r),true);
+                $safe=self::club_text($json['message']??null,300);
+                if($safe!==false)$message=$safe;
+            }
+            return new WP_Error('cp_booking_upstream',$message,array('status'=>$status>=400&&$status<500?$status:502));
+        }
+        if(!$expect_object)return array('ok'=>true);
+        $json=json_decode(wp_remote_retrieve_body($r),true);
+        if(!is_array($json)||array_values($json)===$json)return self::error();
+        return $json;
+    }
+
+    private static function booking_notify($username,$pista,$date,$hi,$hf,$type){
+        // Email is a side effect of a confirmed self-booking only; never let the browser supply recipient or email.
+        $user=get_user_by('login',$username);
+        if(!$user||!is_email($user->user_email)||!function_exists('club_padel_enviar_correo_reserva'))return false;
+        $subject=$type==='cancelacion'?'Cancelación de tu reserva en Club Pádel Andújar':'Confirmación de tu reserva en Club Pádel Andújar';
+        try{return (bool)club_padel_enviar_correo_reserva($user->user_email,$subject,$pista,$date,$hi.' - '.$hf,$type);}
+        catch(Throwable $e){return false;}
+    }
+
+    public static function booking_dispatch($op,$request){
+        $spec=self::booking_specs()[$op]??null;
+        if(!$spec||$request->get_method()!==$spec[0])return self::admin_invalid(405);
+        $actor=null;$admin=false;
+        if(!$spec[1]){
+            $actor=self::booking_actor();if(is_wp_error($actor))return $actor;
+            $admin=$actor['canManageReservations'];
+        }
+        if(in_array($op,array('pistas-admin','agenda-admin','usuarios','pagos','gastos','pago-crear','gasto-crear','pago-eliminar','gasto-eliminar'),true)&&!$admin)return self::admin_invalid(403);
+        if(in_array($op,array('cerrar','liberar'),true)&&!$actor['canBulkReservations'])return self::admin_invalid(403);
+        if($op==='contexto')return self::booking_response($actor);
+        if(in_array($op,array('pistas','pistas-admin','dias','usuarios'),true)){
+            $path=$op==='dias'?'/dias-extraordinarios':($op==='usuarios'?'/usuarios':'/pistas');
+            $rows=self::get($path);if(is_wp_error($rows))return $rows;
+            if($op==='pistas')$rows=array_values(array_filter($rows,function($r){return is_array($r)&&strcasecmp(self::clean_name($r['nombre']??null),'BAR')!==0;}));
+            $kind=$op==='dias'?'dias':($op==='usuarios'?'usuarios':'pistas');
+            $projected=self::club_projection($kind,$rows);
+            if(!is_wp_error($projected)&&$op==='usuarios'){
+                $projected=array_map(function($u){return array('userId'=>$u['userId'],'username'=>$u['username']);},$projected);
+            }
+            return self::booking_response($projected);
+        }
+        if($op==='agenda'||$op==='agenda-admin'){
+            $date=self::date_arg($request->get_param('fecha'));if($date===false)return self::admin_invalid();
+            $rows=self::get('/reservas/buscar?fecha='.rawurlencode($date));if(is_wp_error($rows))return $rows;
+            return self::booking_response(self::booking_agenda($rows,$admin));
+        }
+        if($op==='crear'||$op==='cerrar'){
+            $payload=self::booking_payload($request->get_json_params(),$actor,$op==='cerrar');if(is_wp_error($payload))return $payload;
+            $r=self::booking_write('/reservas','POST',$payload,true);if(is_wp_error($r))return $r;
+            $d=self::booking_detail_projection($r,$admin);
+            if(!$d['id']||strcasecmp($d['userName'],$payload['username'])!==0)return self::error();
+            if(!$admin&&$op==='crear')$d['notification_sent']=self::booking_notify($actor['username'],$d['pistaNombre'],$payload['fechaReserva'],$payload['horaInicio'],$payload['horaFin'],'reserva');
+            return self::booking_response($d);
+        }
+        $id=self::id($request->get_param('id'));if($id===false)return self::admin_invalid();
+        $path='/reservas/'.$id;
+        if(in_array($op,array('detalle','cancelar','liberar'),true)){
+            $r=self::booking_reservation($id);if(is_wp_error($r))return $r;
+            $own=strcasecmp($r['usuario']['username'],$actor['username'])===0;
+            if(!$admin&&!$own)return self::admin_invalid(403);
+            $d=self::booking_detail_projection($r,$admin);
+            if($op==='detalle')return self::booking_response($d);
+            // Trainers may release ONLY their own bookings through the bulk page. Ordinary cancellation keeps the API deadline.
+            $skip=$admin||($op==='liberar'&&$own&&$actor['canBulkReservations']);
+            $res=self::booking_write($path.'?skipValidation='.($skip?'true':'false'),'DELETE');if(is_wp_error($res))return $res;
+            if(!$admin&&$op==='cancelar')$res['notification_sent']=self::booking_notify($actor['username'],$d['pistaNombre'],$d['fechaReserva'],$d['horaInicio'],$d['horaFin'],'cancelacion');
+            return self::booking_response($res);
+        }
+        $type=substr($op,0,4)==='pago'?'pagos':'gastos';
+        $path.='/'.$type;
+        if($spec[0]==='GET'){
+            $rows=self::get($path,true);if(is_wp_error($rows))return $rows;
+            return self::booking_response(self::booking_payment_projection($rows,$type));
+        }
+        if($spec[0]==='PUT'){
+            $body=$request->get_json_params();$method=$type==='pagos'?'metodoPago':'metodo';
+            if(!is_array($body)||array_diff(array_keys($body),array('cantidad','detalle',$method)))return self::admin_invalid();
+            $amount=self::club_amount($body['cantidad']??null);$detail=self::club_text($body['detalle']??'',500,false);
+            if($amount===false||$detail===false||!in_array($body[$method]??null,array('CONTADO','TARJETA'),true))return self::admin_invalid();
+            return self::booking_response(self::booking_write($path,'PUT',array('cantidad'=>$amount,'detalle'=>$detail,$method=>$body[$method])));
+        }
+        $paymentId=self::id($request->get_param('payment_id'));if($paymentId===false)return self::admin_invalid();
+        $rows=self::get($path,true);if(is_wp_error($rows))return $rows;
+        if(!is_array($rows[$type]??null))return self::error();
+        $found=false;foreach($rows[$type] as $r)if(is_array($r)&&self::id($r['id']??null)===$paymentId){$found=true;break;}
+        if(!$found)return self::admin_invalid(403);
+        return self::booking_response(self::booking_write($path.'/'.$paymentId,'DELETE'));
     }
 
     private static function club_text($value,$limit=200,$required=true) {

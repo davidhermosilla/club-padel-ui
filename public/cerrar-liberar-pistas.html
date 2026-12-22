@@ -160,8 +160,9 @@
 
 <script>
   // ================== Config ==================
-  const API_URL = "https://club-padel-api-12f28391bbbd.herokuapp.com";
-  const AUTH_HEADER = 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz';
+
+  let DIAS = [];
+  let CLUB_ADMIN = false;
 
   const weekdaySlots = ['16:30 - 18:00','18:00 - 19:30','19:30 - 21:00','21:00 - 22:30'];
   const weekendSlots = ['09:00 - 10:30','10:30 - 12:00','12:00 - 13:30','16:30 - 18:00','18:00 - 19:30','19:30 - 21:00'];
@@ -183,30 +184,6 @@
     const [a,b] = slot.split('-').map(s=>s.trim());
     return {hi:a, hf:b};
   }
-  function waitForUserInfo({ timeout=10000, pollMs=200 } = {}){
-    return new Promise((resolve)=>{
-      const el = document.getElementById('user-info');
-      const done = (val)=>{ cleanup(); resolve(val || null); };
-      if (el && el.value) return resolve(el.value);
-      let toId, pollId, obs;
-      const check = ()=>{ if(el && el.value) done(el.value); };
-      const onUserReady = ()=>check();
-      const cleanup = ()=>{
-        if (toId) clearTimeout(toId);
-        if (pollId) clearInterval(pollId);
-        if (obs) obs.disconnect();
-        el && el.removeEventListener('userReady', onUserReady);
-      };
-      el && el.addEventListener('userReady', onUserReady);
-      if (el) {
-        obs = new MutationObserver(check);
-        obs.observe(el,{attributes:true,attributeFilter:['value']});
-      }
-      pollId = setInterval(check, pollMs);
-      toId = setTimeout(()=>done(null), timeout);
-    });
-  }
-
   // ================== Estado ==================
   let PISTAS = [];
   let SELECTED_PISTAS = new Set();
@@ -214,57 +191,19 @@
   let reservasIndex   = new Map(); // key -> { id }
 
   // ================== API ==================
-  async function getUserRole(username){
-    try{
-      const res = await fetch(`${API_URL}/usuarios/buscar?username=${encodeURIComponent(username)}`, {
-        headers:{ 'Authorization': AUTH_HEADER, 'Content-Type':'application/json' }
-      });
-      if(!res.ok) throw new Error('HTTP '+res.status);
-      const data = await res.json();
-      return (data.rolName || data.rol?.nombre || '').trim().toLowerCase();
-    }catch(e){
-      console.error('Error rol:', e);
-      return '';
-    }
-  }
-
   async function loadPistas(){
-    const res = await fetch(`${API_URL}/pistas`, {
-      headers:{ 'Authorization': AUTH_HEADER, 'Content-Type':'application/json' }
-    });
-    if (!res.ok) throw new Error('HTTP '+res.status);
-    const data = await res.json();
-    // Excluye BAR por defecto
+    const data = await ClubPadelApi.booking("pistas");
     PISTAS = data.filter(p => (p.nombre || '').toUpperCase() !== 'BAR')
                  .sort((a,b)=> (a.orden??999) - (b.orden??999));
+    DIAS = (await ClubPadelApi.booking("dias")).map(d=>d.fecha);
   }
 
   async function crearReserva({username, pistaId, fechaReserva, horaInicio, horaFin, concepto}){
-    const body = { username, pistaId, fechaReserva, horaInicio, horaFin, concepto };
-    const res = await fetch(`${API_URL}/reservas`, {
-      method:'POST',
-      headers:{ 'Authorization': AUTH_HEADER, 'Content-Type':'application/json' },
-      body: JSON.stringify(body)
-    });
-    if (!res.ok){
-      let msg = 'Error';
-      try{ msg = (await res.json())?.message || msg; }catch(_){}
-      throw new Error(msg);
-    }
-    return await res.json(); // ← puede devolver {id} o {reservaId}
+    return ClubPadelApi.booking("cerrar",{}, { username, pistaId, fechaReserva, horaInicio, horaFin, concepto });
   }
 
   async function cancelarReserva(reservaId){
-    const res = await fetch(`${API_URL}/reservas/${reservaId}?skipValidation=true`, {
-      method:'DELETE',
-      headers:{ 'Authorization': AUTH_HEADER }
-    });
-    if (!res.ok){
-      let msg = 'Error';
-      try{ msg = (await res.json())?.message || msg; }catch(_){}
-      throw new Error(msg);
-    }
-    return true;
+    return ClubPadelApi.booking("liberar",{id:reservaId});
   }
 
   // === Carga reservas del día UNA VEZ y construye índice pista|inicio|fin -> {id} ===
@@ -272,11 +211,7 @@
     reservasIndex.clear();
     if(!fechaDDMMYYYY) return;
     try{
-      const res = await fetch(`${API_URL}/reservas/buscar?fecha=${encodeURIComponent(fechaDDMMYYYY)}`, {
-        headers:{ 'Authorization': AUTH_HEADER, 'Content-Type':'application/json' }
-      });
-      if(!res.ok) throw new Error('HTTP '+res.status);
-      const data = await res.json();
+      const data = await ClubPadelApi.booking("agenda",{fecha:fechaDDMMYYYY});
 
       data.forEach(r=>{
         // el API devuelve reservaId / pistaId / slotTime ("HH:mm - HH:mm") y horaInicio
@@ -286,7 +221,7 @@
         const end   = ((r.horaFin   != null ? String(r.horaFin).trim()    : (r.slotTime||'').split('-')[1]?.trim() || ''));
 
         if (id != null && pid != null && start && end){
-          reservasIndex.set(keyFor(pid, start, end), { id: Number(id) });
+          reservasIndex.set(keyFor(pid, start, end), { id: Number(id), username: r.userName || r.usuario?.username || "" });
         }
       });
 
@@ -315,8 +250,8 @@
       item.innerHTML = `
         <input type="checkbox" id="${id}" data-id="${p.id}" checked />
         <div>
-          <div><strong>${p.nombre}</strong></div>
-          <div class="muted">${p.ubicacion || ''}</div>
+          <div><strong>${ClubPadelApi.escapeHtml(p.nombre)}</strong></div>
+          <div class="muted">${ClubPadelApi.escapeHtml(p.ubicacion || '')}</div>
         </div>`;
       grid.appendChild(item);
     });
@@ -343,7 +278,7 @@
 
     const d = new Date(dateISO);
     const day = d.getDay(); // 0=Dom, 6=Sab
-    const slots = (day===0 || day===6) ? weekendSlots : weekdaySlots;
+    const slots = (day===0 || day===6 || DIAS.includes(ddmmyyyy(dateISO))) ? weekendSlots : weekdaySlots;
 
     slots.forEach((s, idx)=>{
       const {hi, hf} = parseSlot(s);
@@ -420,11 +355,11 @@
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${accion}</td>
-      <td>${pista.nombre}</td>
-      <td>${pista.ubicacion || ''}</td>
+      <td>${ClubPadelApi.escapeHtml(pista.nombre)}</td>
+      <td>${ClubPadelApi.escapeHtml(pista.ubicacion || '')}</td>
       <td>${slot}</td>
       <td class="${ok?'status-ok':'status-ko'}">${ok ? 'OK' : 'ERROR'}</td>
-      <td>${msg || ''}</td>`;
+      <td>${ClubPadelApi.escapeHtml(msg || '')}</td>`;
     tb.appendChild(tr);
   }
 
@@ -460,16 +395,15 @@
       renderSlotsForDate(fechaISO);
     });
 
-    const USER = await waitForUserInfo();
-    if (!USER){
-      setGuardMessage('error','No se pudo detectar el usuario. Vuelve a la página estando logueado.');
+    let context;
+    try{context=await ClubPadelApi.booking("contexto");}catch(e){setGuardMessage('error','Inicia sesión con un usuario autorizado.');return;}
+    const USER=context.username;
+    CLUB_ADMIN=context.canManageReservations===true;
+    if (!context.canBulkReservations){
+      setGuardMessage('error','Acceso restringido. Solo administradores o entrenadores autorizados.');
       return;
     }
-    const role = await getUserRole(USER);
-    if (!['administrador', 'entrenador'].includes(role)){
-      setGuardMessage('error','Acceso restringido. Solo los usuarios con rol administrador o entrenador pueden realizar esta acción.');
-      return;
-    }
+    const role=CLUB_ADMIN?'administrador':context.rolName;
     setGuardMessage('ok',`Acceso concedido. Usuario "${USER}" con rol ${role}.`);
     document.getElementById('form-sec').style.display = 'block';
 
@@ -536,7 +470,7 @@
               });
               appendResultadoRow({accion:'Reservar', pista, slot, ok:true, msg:'Creada'});
               // Guardar id real (soporta {id} o {reservaId})
-              reservasIndex.set(keyFor(pista.id, hi, hf), { id: (resp?.id ?? resp?.reservaId) });
+              reservasIndex.set(keyFor(pista.id, hi, hf), { id: (resp?.id ?? resp?.reservaId), username: resp?.userName || USER });
               okCount++;
             } else {
               const clave = keyFor(pista.id, hi, hf);
@@ -544,6 +478,9 @@
               const r = reservasIndex.get(clave);
               if (!r || !r.id){
                 appendResultadoRow({accion:'Liberar', pista, slot, ok:false, msg:'No hay reserva que cancelar'});
+                koCount++;
+              } else if(!CLUB_ADMIN && String(r.username).toLowerCase()!==String(USER).toLowerCase()){
+                appendResultadoRow({accion:'Liberar', pista, slot, ok:false, msg:'Solo puedes liberar tus propias reservas'});
                 koCount++;
               } else {
                 await cancelarReserva(r.id);
@@ -571,3 +508,4 @@
 </script>
 </body>
 </html>
+

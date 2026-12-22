@@ -8,6 +8,7 @@ define('DAY_IN_SECONDS', 86400);
 class WP_Error {
     public $code, $message, $data;
     public function __construct($code, $message, $data) { $this->code=$code; $this->message=$message; $this->data=$data; }
+    public function get_error_code(){return $this->code;}
 }
 class WP_REST_Server { const READABLE = 'GET'; }
 class FakeResponse {
@@ -59,7 +60,7 @@ function check($ok,$msg) {
     ++$count;
 }
 require __DIR__.'/../club-padel-plugin.php';
-check($hookCount === (getenv('CP_TEST_LEGACY_ACTIVE')==='yes' ? 0 : 5), 'Only active replacement registers global hooks');
+check($hookCount === (getenv('CP_TEST_LEGACY_ACTIVE')==='yes' ? 0 : 6), 'Only active replacement registers global hooks');
 Club_Padel_Plugin::global_routes();
 check(count($routes)===9,'Global gateway exposes exactly 9 named GET routes');
 foreach($routes as $route) check($route['methods']==='GET','Read only');
@@ -257,3 +258,81 @@ $v=Club_Padel_Plugin::admin_dispatch('cuota-pagar',new FakeRequest(array('user_i
 check($v->data===array('ok'=>true)&&$requests[count($requests)-1][0]==='https://api.example.invalid/usuarios/7/cuotas','Mock quota write uses checked account and amount');
 check(count($queue)===0,'All club administration fixtures used');
 fwrite(STDOUT,"PASS $count combined assertions (including court, users, roles and dues administration).\n");
+
+$bookingMails=array();
+function get_user_by($field,$name){return $name==='socio-fixture'?(object)array('ID'=>1,'user_email'=>'fixture@example.invalid'):false;}
+function get_user_meta(...$args){return 'fixture-phone';}
+function is_email($mail){return strpos($mail,'@')!==false;}
+function club_padel_enviar_correo_reserva(...$args){global $bookingMails;$bookingMails[]=$args;return true;}
+$routes=array();Club_Padel_Plugin::booking_routes();
+check(count($routes)===18,'18 closed calendar and reservation operations');
+check($routes['/booking/agenda']['permission_callback']==='__return_true','Guest may display schedule');
+$loggedIn=false;$wpRoles=array('subscriber');$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('crear',new FakeRequest(array(),'POST',array()));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n,'Guest cannot book');
+$queue[]=response(200,array(array('reservaId'=>1,'pistaId'=>3,'pistaNombre'=>'Pista 3','userName'=>'fixture','slotTime'=>'16:30 - 18:00','clase'=>array('secret'=>'private')),
+    array('reservaId'=>2,'pistaId'=>4,'pistaNombre'=>'BAR','userName'=>'private','slotTime'=>'16:30 - 18:00')));
+$v=Club_Padel_Plugin::booking_dispatch('agenda',new FakeRequest(array('fecha'=>'22/12/2026')));
+check(count($v->data)===1&&!isset($v->data[0]['clase'])&&!isset($v->data[0]['telefono']),'Guest schedule excludes BAR, class details and phone numbers');
+$loggedIn=true;$wpRoles=array('subscriber');$queue[]=actor('socio propietario');
+$v=Club_Padel_Plugin::booking_dispatch('contexto',new FakeRequest());
+check($v->data['username']==='socio-fixture'&&$v->data['rolName']==='socio propietario'&&!$v->data['canManageReservations'],'Context is derived from session and sporting role');
+$queue[]=response(404,array());
+$v=Club_Padel_Plugin::booking_dispatch('contexto',new FakeRequest());
+check($v->data['username']==='socio-fixture'&&$v->data['rolName']==='deportista'&&!$v->data['canManageReservations'],'Verified missing API user gets only existing unprivileged first-booking behavior');
+$future=(new DateTimeImmutable('tomorrow',new DateTimeZone('Europe/Madrid')));$date=$future->format('d/m/Y');
+$body=array('username'=>'socio-fixture','pistaId'=>3,'fechaReserva'=>$date,'horaInicio'=>'16:30','horaFin'=>'18:00','concepto'=>'Injected');
+function res_fixture($owner='socio-fixture',$role='socio propietario',$id=33){
+    global $date;return array('id'=>$id,'usuario'=>array('username'=>$owner,'rol'=>array('nombre'=>$role),'password'=>'hidden'),
+        'pista'=>array('id'=>3,'nombre'=>'Pista 3'),'fechaReserva'=>$date,'horaInicio'=>'16:30','horaFin'=>'18:00','concepto'=>'');
+}
+$forged=$body;$forged['username']='other';$queue[]=actor('socio propietario');$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('crear',new FakeRequest(array(),'POST',$forged));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+1,'Ordinary member cannot book for somebody else');
+$queue[]=actor('socio propietario');$queue[]=response(200,array('id'=>3,'nombre'=>'Pista 3','ubicacion'=>'INTERNA'));$queue[]=response(200,array());$queue[]=response(200,res_fixture());
+$v=Club_Padel_Plugin::booking_dispatch('crear',new FakeRequest(array(),'POST',$body));
+$sent=json_decode($requests[count($requests)-1][1]['body'],true);
+check($v->data['id']===33&&$v->data['userName']==='socio-fixture'&&$sent['username']==='socio-fixture'&&$sent['concepto']==='','Self booking uses session identity and rejects hidden concept privilege');
+check(count($bookingMails)===1&&$bookingMails[0][0]==='fixture@example.invalid','Only successful self booking notifies the verified session user');
+$queue[]=actor('socio propietario');$queue[]=response(200,res_fixture('other'));$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('cancelar',new FakeRequest(array('id'=>33,'skipValidation'=>true),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Member cannot cancel an unrelated reservation');
+$queue[]=actor('socio propietario');$queue[]=response(200,res_fixture());$queue[]=response(200,array());
+$v=Club_Padel_Plugin::booking_dispatch('cancelar',new FakeRequest(array('id'=>33,'skipValidation'=>true),'DELETE'));
+check($v->data['ok']===true&&substr($requests[count($requests)-1][0],-20)==='skipValidation=false','Member cannot forge cancellation bypass');
+check(count($bookingMails)===2&&$bookingMails[1][5]==='cancelacion','Own confirmed cancellation sends notice');
+$wpRoles=array('entrenador');$queue[]=actor('entrenador');$queue[]=response(200,res_fixture('other','entrenador'));$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('liberar',new FakeRequest(array('id'=>33),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Trainer cannot release any other member reservation');
+$queue[]=actor('entrenador');$queue[]=response(200,res_fixture('socio-fixture','entrenador'));$queue[]=response(200,array());
+$v=Club_Padel_Plugin::booking_dispatch('liberar',new FakeRequest(array('id'=>33),'DELETE'));
+check($v->data['ok']===true&&substr($requests[count($requests)-1][0],-19)==='skipValidation=true','Trainer keeps bulk release of their own reservation');
+$queue[]=actor('entrenador');$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('pagos',new FakeRequest(array('id'=>33)));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+1,'Trainer cannot view club payments');
+$wpRoles=array('administrator');$queue[]=actor('socio propietario');$queue[]=response(200,res_fixture('other'));$queue[]=response(200,array());
+$v=Club_Padel_Plugin::booking_dispatch('cancelar',new FakeRequest(array('id'=>33),'DELETE'));
+check($v->data['ok']===true&&substr($requests[count($requests)-1][0],-19)==='skipValidation=true','WP administrator may cancel another account reservation without changing their API sporting role');
+$queue[]=actor('socio propietario');$queue[]=response(200,array('pagos'=>array(array('id'=>7,'cantidad'=>3,'detalle'=>'fixture','metodoPago'=>'CONTADO','usuario'=>'private'))));
+$v=Club_Padel_Plugin::booking_dispatch('pagos',new FakeRequest(array('id'=>33)));
+check($v->data['pagos'][0]['id']===7&&!isset($v->data['pagos'][0]['usuario']),'Only fields needed for booking payment UI');
+$queue[]=actor('socio propietario');$queue[]=response(200,array('pagos'=>array(array('id'=>7,'cantidad'=>3,'detalle'=>'fixture','metodoPago'=>'CONTADO'))));$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('pago-eliminar',new FakeRequest(array('id'=>33,'payment_id'=>8),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Delete payment cannot target a payment of another reservation');
+$wpRoles=array('subscriber');$queue[]=actor('administrador');$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('liberar',new FakeRequest(array('id'=>33),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+1,'Sporting administrator role does not grant WordPress management');
+$wpRoles=array('entrenador');$queue[]=actor('entrenador');$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('cerrar',new FakeRequest(array(),'POST',$forged));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+1,'Trainer cannot close a court on another account');
+$wpRoles=array('administrator');
+$queue[]=actor('socio propietario');$queue[]=actor('deportista','other');
+$queue[]=response(200,array('id'=>3,'nombre'=>'Pista 3','ubicacion'=>'INTERNA'));$queue[]=response(200,array());$queue[]=response(200,res_fixture('other','deportista'));
+$v=Club_Padel_Plugin::booking_dispatch('crear',new FakeRequest(array(),'POST',$forged));
+$sent=json_decode($requests[count($requests)-1][1]['body'],true);
+check($v->data['userName']==='other'&&$sent['username']==='other'&&count($bookingMails)===2,'Only explicit WP admin booking on behalf of an existing member can use a different username');
+$wpRoles=array('subscriber');$queue[]=actor('socio propietario');$queue[]=response(200,array('id'=>3,'nombre'=>'BAR','ubicacion'=>'INTERNA'));$n=count($requests);
+$v=Club_Padel_Plugin::booking_dispatch('crear',new FakeRequest(array(),'POST',$body));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Only WordPress administrator can book BAR');
+check(count($queue)===0,'All booking fixtures used');
+fwrite(STDOUT,"PASS $count combined assertions (including booking ownership and notifications).\n");

@@ -121,8 +121,55 @@
     });
     return d.promise();
   }
+  const bookingOps = {
+    pistas:['GET',false], dias:['GET',false], agenda:['GET',false],
+    contexto:['GET',true], 'pistas-admin':['GET',true], 'agenda-admin':['GET',true], usuarios:['GET',true], detalle:['GET',true],
+    crear:['POST',true], cerrar:['POST',true], cancelar:['DELETE',true], liberar:['DELETE',true],
+    pagos:['GET',true], gastos:['GET',true], 'pago-crear':['PUT',true], 'gasto-crear':['PUT',true],
+    'pago-eliminar':['DELETE',true], 'gasto-eliminar':['DELETE',true]
+  };
+  async function booking(operation,params={},body) {
+    if(!Object.prototype.hasOwnProperty.call(bookingOps,operation)||!cfg.booking)throw new Error('Operación de reserva no permitida');
+    const [verb,secure]=bookingOps[operation];
+    const u=localUrl(cfg.booking);
+    if(u.searchParams.has('rest_route'))u.searchParams.set('rest_route',u.searchParams.get('rest_route').replace(/\/$/,'')+'/'+operation);
+    else u.pathname=u.pathname.replace(/\/$/,'')+'/'+operation;
+    if(['agenda','agenda-admin'].includes(operation)){
+      if(!/^\d{2}\/\d{2}\/\d{4}$/.test(String(params.fecha)))throw new Error('Fecha inválida');
+      u.searchParams.set('fecha',params.fecha);
+    }
+    if(['detalle','cancelar','liberar','pagos','gastos','pago-crear','gasto-crear','pago-eliminar','gasto-eliminar'].includes(operation)){
+      if(!/^\d+$/.test(String(params.id))||Number(params.id)<=0)throw new Error('Reserva inválida');
+      u.searchParams.set('id',String(params.id));
+    }
+    if(['pago-eliminar','gasto-eliminar'].includes(operation)){
+      if(!/^\d+$/.test(String(params.payment_id))||Number(params.payment_id)<=0)throw new Error('Registro inválido');
+      u.searchParams.set('payment_id',String(params.payment_id));
+    }
+    const write=verb==='POST'||verb==='PUT';
+    const payload=write?(typeof body==='string'?JSON.stringify(JSON.parse(body)):JSON.stringify(body||{})):undefined;
+    const send=async()=>fetch(u,{method:verb,credentials:'same-origin',cache:'no-store',
+      headers:{...(secure?{'X-WP-Nonce':await getNonce()}:{}),...(write?{'Content-Type':'application/json'}:{})},...(write?{body:payload}:{})});
+    let res=await send();
+    if(secure&&verb==='GET'&&res.status===403){noncePromise=null;res=await send();}
+    let data=null;try{data=await res.json();}catch(_){}
+    if(!res.ok){const e=new Error(data?.message||'No se pudo completar la operación de reserva');e.status=res.status;e.responseJSON=data;throw e;}
+    return data;
+  }
+  function bookingAjax(jq,options){
+    const d=jq.Deferred();
+    booking(options.operation,options.params||{},options.data).then(data=>{
+      if(options.success)options.success(data,'success');
+      d.resolve(data,'success');
+    }).catch(e=>{
+      const xhr={status:e.status||0,statusText:e.message,responseText:e.responseJSON?.message||e.message,responseJSON:e.responseJSON||{message:e.message}};
+      if(options.error)options.error(xhr,'error',e.message);
+      d.reject(xhr,'error',e.message);
+    });
+    return d.promise();
+  }
   function escapeHtml(value) {
     return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
-  window.ClubPadelApi=Object.freeze({get,response,ajax,escapeHtml,manageAjax});
+  window.ClubPadelApi=Object.freeze({get,response,ajax,escapeHtml,manageAjax,booking,bookingAjax});
 })();
