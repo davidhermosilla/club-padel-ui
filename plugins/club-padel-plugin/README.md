@@ -26,7 +26,7 @@ Pruebas reproducibles: `php tests/global-contract.php` (contrato PHP, HTTP y ses
 
 Nota: el código fuente del plugin se encuentra bajo `plugins/club-padel-plugin/` y no se despliega por el workflow FTP actual. El ZIP de instalación contiene solo los archivos de ejecución, no los tests. La cuenta de servicio debe estar limitada a lectura en Spring Boot antes de ampliar su uso. No se han tocado los permisos de las páginas de WordPress.
 
-## Fase 2 (v0.4.x)
+## Fase 2 (v0.4.0–0.4.1; política histórica, sustituida en v0.4.2)
 
 Se añaden las dos consultas privadas «Buscar Reserva» e «Informe por Fechas», conservando el acceso a la página privada de WordPress (IDs 3732 y 2012) y verificando también el rol administrador de la API. Se migran los cinco HTML de gestión de liga, divisiones, jugadores, parejas y resultados.
 
@@ -42,6 +42,15 @@ Pruebas: contrato PHP con 105 comprobaciones, incluidas denegación de invitados
 
 El plugin pasa a llamarse `Club Pádel Plugin` y su carpeta canónica es `club-padel-plugin/`, con fichero principal `club-padel-plugin.php`. Se mantienen la configuración `CP_RESULTS_API_*`, los namespaces, el shortcode piloto y el cliente común.
 
-Para evitar una interrupción: instalar y activar el ZIP nuevo mientras está activo el anterior; el nuevo no registra hooks mientras el anterior esté activo. Desactivar después el plugin anterior; el nuevo registra los mismos hooks en las peticiones siguientes. Verificar los resultados y consultas ya migrados y conservar temporalmente la carpeta anterior, inactiva, para clientes con HTML cacheado. En la página piloto privada se indica si el usuario de la sesión acredita el rol administrador de la API, sin revelar su token. No modificar páginas, datos ni credenciales.
+Para evitar una interrupción: instalar y activar el ZIP nuevo mientras está activo el anterior; el nuevo no registra hooks mientras el anterior esté activo. Desactivar después el plugin anterior; el nuevo registra los mismos hooks en las peticiones siguientes. Verificar los resultados y consultas ya migrados y conservar temporalmente la carpeta anterior, inactiva, para clientes con HTML cacheado. En la página piloto privada se indica si el usuario de la sesión acredita la autorización de gestión vigente, sin revelar su token. No modificar páginas, datos ni credenciales.
 
 Pruebas del traspaso: ejecutar `php tests/global-contract.php` también con `CP_TEST_LEGACY_ACTIVE=yes` para comprobar que la nueva instalación, mientras la anterior siga activa, no registra hooks.
+
+## Separación de roles (v0.4.2, política vigente)
+
+La política de autorización de v0.4.0–0.4.1 queda sustituida:
+- `administrator` de WordPress: gestión de liga y consultas privadas del club (buscar reserva e informe por fechas). Estas consultas mantienen además la comprobación de privacidad y capacidad de lectura de la página correspondiente.
+- `gestor_liga` de WordPress: solo las operaciones de gestión de liga permitidas.
+- Los demás roles de WordPress no pueden ejecutar estas operaciones aunque el rol de la API sea administrador.
+
+Se mantiene la comprobación de identidad sincronizada por `user_login` contra la API. El rol deportivo de la API (p. ej. socio propietario o socio deportista) no se utiliza para autorizar la gestión de la web ni se modifica. Los permisos deportivos y la identidad de reservas seguirán correspondiendo al usuario real de la sesión, no a la cuenta técnica. No se toca ninguna cuenta, página ni credencial. Se mantienen los endpoints y las validaciones anteriores.
