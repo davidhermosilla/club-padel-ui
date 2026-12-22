@@ -7,7 +7,7 @@
 - El socio usa la cookie de WordPress (con nonce REST). El PHP comprueba una capacidad de WordPress; por defecto, únicamente administradores (`manage_options`).
 - WordPress hace `POST /auth/login` una vez por cuenta de servicio, conserva el access/refresh token en un transient **del servidor**, reutiliza el token entre consultas y, tras un 401, hace `POST /auth/refresh` y reintenta una sola vez. Si el refresh está rechazado, vuelve a iniciar sesión una vez. No se envían credenciales ni JWT al navegador.
 - Solo tres rutas GET del mismo origen, con destino fijo: `/ligas`, `/divisiones`, `/resultados?liga_id=...`. Se valida el ID y se exponen solo los campos que muestra el listado, no el objeto completo devuelto por la API.
-- Se conserva la tabla, liga actual, filtros, expansión de sets en móvil y tercer set opcional. Se diferencia un fallo de la API de un resultado vacío.
+- Se conserva la tabla, liga actual, filtros, expansión de sets en móvil, tercer set opcional, búsqueda, ordenación y paginación. En el piloto 0.2 la tabla emplea JavaScript nativo, sin cargar jQuery/DataTables ni interferir con las otras páginas. Se diferencia un fallo de la API de un resultado vacío.
 
 ## Cómo probarlo
 
