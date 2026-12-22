@@ -47,7 +47,6 @@ jobs:
           php -l functions.php
           php -l wp-config.php
           php -l plugins/club-padel-plugin/club-padel-plugin.php
-          php plugins/club-padel-plugin/tests/contract.php
           php plugins/club-padel-plugin/tests/global-contract.php
           node plugins/club-padel-plugin/tests/global-client.cjs
           if [ -f .deploy-staging/config/wp-config-managed.php ]; then

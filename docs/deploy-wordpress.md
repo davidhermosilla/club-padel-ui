@@ -4,7 +4,7 @@ El workflow se activa en pushes a `main` y calcula los cambios reales entre el c
 
 | Cambios | Destino de producción |
 |---|---|
-| `plugins/club-padel-plugin/` (los cuatro archivos de ejecución) | `wp-content/plugins/club-padel-plugin/` |
+| `plugins/club-padel-plugin/` (los dos archivos de ejecución) | `wp-content/plugins/club-padel-plugin/` |
 | `functions.php` | `wp-content/themes/inspiro/functions.php` |
 | `public/**` | `wp-content/themes/inspiro/` |
 | `js/**` | `wp-content/themes/inspiro/js/` |
