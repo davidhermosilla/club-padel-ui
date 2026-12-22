@@ -51,3 +51,9 @@ Los avisos de confirmación/cancelación se envían desde el servidor tras la op
 Mis Clases y Pagos de Clases usan `classes/*`, siempre con sesión WordPress y nonce. El socio se apunta o se da de baja solo a sí mismo; no se permite la baja ordinaria si faltan menos de 18 horas. Un entrenador WordPress con rol deportivo entrenador de la API crea clases a su propio nombre y gestiona alumnos únicamente de sus clases. El administrador WordPress puede gestionar las clases futuras. La pantalla de pagos conserva el acceso de entrenadores a sus propias clases, incluso pasadas, y valida la inscripción del alumno antes de modificar el estado y la modalidad de pago.
 
 La lista de clases futuras conserva los nombres visibles; el histórico se limita a la participación propia o a las clases del entrenador, y los estados de pago no se devuelven en la lista general. No se modifican cuentas ni datos reales.
+
+### Liga e inscripciones públicas (0.8.0)
+
+- El visitante puede consultar las inscripciones y apuntarse sin iniciar sesión, como antes. El servidor fija Liga/Master, limita intentos repetidos y no publica teléfonos ni IDs de inscripción. La edición y borrado requieren gestión de liga de WordPress (administrador o gestor de liga).
+- Cualquier usuario autenticado de WordPress puede registrar partidos; no se presupone que sea uno de los jugadores porque no existe una relación Jugador/usuario de WordPress. Se comprueba que las parejas sean distintas y pertenezcan a la liga y división, y que los marcadores sean válidos. El servidor no reenvía automáticamente una escritura cuyo resultado sea incierto.
+- Las pruebas de contrato usan datos ficticios y no llaman a producción.

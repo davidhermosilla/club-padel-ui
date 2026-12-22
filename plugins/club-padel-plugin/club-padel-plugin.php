@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Club Pádel Plugin
  * Description: Pasarela segura entre WordPress y la API del Club Pádel Andújar.
- * Version: 0.7.0
+ * Version: 0.8.0
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
@@ -14,6 +14,7 @@ final class Club_Padel_Plugin {
         add_action('rest_api_init', array(__CLASS__, 'admin_routes'));
         add_action('rest_api_init', array(__CLASS__, 'booking_routes'));
         add_action('rest_api_init', array(__CLASS__, 'class_routes'));
+        add_action('rest_api_init', array(__CLASS__, 'league_routes'));
         add_action('wp_enqueue_scripts', array(__CLASS__, 'global_client'));
         add_action('wp_ajax_cp_api_session', array(__CLASS__, 'global_session'));
         add_action('wp_ajax_nopriv_cp_api_session', array(__CLASS__, 'global_session'));
@@ -188,13 +189,13 @@ final class Club_Padel_Plugin {
 
     public static function global_client() {
         // This is static, cache-safe configuration. The user-specific nonce is retrieved only when a protected action is invoked.
-        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.7.0', false);
+        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.8.0', false);
         $routes = array();
         foreach (array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas','mis-reservas','buscar-reserva','informe-fechas') as $route) {
             $routes[$route] = rest_url(self::GLOBAL_NS.'/'.$route);
         }
         wp_add_inline_script('cp-global-api','window.clubPadelApiConfig = '.wp_json_encode(array(
-            'routes'=>$routes,'session'=>admin_url('admin-ajax.php'),'management'=>rest_url(self::GLOBAL_NS.'/gestion'),'booking'=>rest_url(self::GLOBAL_NS.'/booking'),'classes'=>rest_url(self::GLOBAL_NS.'/classes')
+            'routes'=>$routes,'session'=>admin_url('admin-ajax.php'),'management'=>rest_url(self::GLOBAL_NS.'/gestion'),'booking'=>rest_url(self::GLOBAL_NS.'/booking'),'classes'=>rest_url(self::GLOBAL_NS.'/classes'),'league'=>rest_url(self::GLOBAL_NS.'/league')
         ), JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';','before');
     }
 
@@ -748,6 +749,163 @@ final class Club_Padel_Plugin {
             if(!$manages&&$start->getTimestamp()-$now->getTimestamp()<18*3600)return self::admin_invalid(412);
         }else return self::admin_invalid(405);
         return self::booking_response(self::booking_write($path.'/jugadores/'.$player,$verb));
+    }
+
+    private static function league_specs(){
+        return array('contexto'=>array('GET',false),'sin-pareja'=>array('GET',true),'sin-pareja-admin'=>array('GET',false),
+            'sin-pareja-crear'=>array('POST',true),'sin-pareja-editar'=>array('PUT',false),'sin-pareja-eliminar'=>array('DELETE',false),
+            'master'=>array('GET',true),'master-admin'=>array('GET',false),'master-crear'=>array('POST',true),
+            'master-editar'=>array('PUT',false),'master-eliminar'=>array('DELETE',false),
+            'parejas-partido'=>array('GET',false),'resultado-crear'=>array('POST',false));
+    }
+
+    public static function league_routes(){
+        foreach(self::league_specs() as $op=>$spec){
+            register_rest_route(self::GLOBAL_NS,'/league/'.$op,array('methods'=>$spec[0],
+                'permission_callback'=>$spec[1]?'__return_true':array(__CLASS__,'global_member_allowed'),
+                'callback'=>function($request)use($op){return self::league_dispatch($op,$request);}));
+        }
+    }
+
+    private static function league_public_limit(){
+        // Public registration remains available; bound repeated attempts without storing raw IPs.
+        // Do not trust a caller-supplied forwarding header.
+        $ip=$_SERVER['REMOTE_ADDR']??'';
+        if(!is_string($ip)||!filter_var($ip,FILTER_VALIDATE_IP))return true;
+        $key='cp_signup_'.hash_hmac('sha256',$ip,wp_salt('nonce'));
+        $count=(int)get_transient($key);
+        if($count>=20)return false;
+        set_transient($key,$count+1,300);
+        return true;
+    }
+
+    private static function league_signup_body($type,$body){
+        if(!is_array($body))return self::admin_invalid();
+        $tournament=$type==='master'?'Master':'Liga';
+        if(isset($body['torneo'])&&$body['torneo']!==$tournament)return self::admin_invalid();
+        if($type==='master'){
+            if(array_diff(array_keys($body),array('torneo','jugador1','jugador2','categoria')))return self::admin_invalid();
+            $j1=self::club_text($body['jugador1']??null,255);$j2=self::club_text($body['jugador2']??null,255);
+            $cat=$body['categoria']??null;
+            if($j1===false||$j2===false||strcasecmp($j1,$j2)===0||!in_array($cat,array('Oro','Plata','Bronce','Cobre','Club'),true))return self::admin_invalid();
+            return array('torneo'=>$tournament,'jugador1'=>$j1,'jugador2'=>$j2,'categoria'=>$cat);
+        }
+        if(array_diff(array_keys($body),array('torneo','jugador','telefono','categoria')))return self::admin_invalid();
+        $name=self::club_text($body['jugador']??null,255);$phone=self::club_text($body['telefono']??null,50);
+        if($name===false||$phone===false||!preg_match('~^[0-9+ .()/\-]+$~D',$phone)||strlen(preg_replace('/\D/','',$phone))<6)return self::admin_invalid();
+        if(isset($body['categoria'])&&$body['categoria']!=='')return self::admin_invalid();
+        return array('torneo'=>$tournament,'jugador'=>$name,'telefono'=>$phone,'categoria'=>'');
+    }
+
+    private static function league_signup_projection($type,$rows,$admin){
+        $out=array();
+        foreach($rows as $r){
+            if(!is_array($r))return self::error();
+            $tournament=$type==='master'?'Master':'Liga';
+            if(isset($r['torneo'])&&strcasecmp(self::clean_name($r['torneo']),$tournament)!==0)continue;
+            if($type==='master')$d=array('jugador1'=>self::clean_name($r['jugador1']??null),
+                'jugador2'=>self::clean_name($r['jugador2']??null),'categoria'=>self::clean_name($r['categoria']??null));
+            else $d=array('jugador'=>self::clean_name($r['jugador']??null));
+            if($admin){
+                $d['id']=self::id($r['id']??null)?:null;
+                if($type!=='master')$d['telefono']=self::clean_name($r['telefono']??null);
+            }
+            $out[]=$d;
+        }
+        return $out;
+    }
+
+    private static function league_pairs($liga,$division){
+        $classifications=self::get('/clasificaciones?ligaId='.$liga);
+        if(is_wp_error($classifications))return $classifications;
+        $ids=array();
+        foreach($classifications as $r){
+            if(!is_array($r))return self::error();
+            $rowDivision=self::id($r['divisionId']??$r['division']['id']??null);
+            $pair=self::id($r['parejaId']??$r['pareja']['id']??null);
+            if($rowDivision===$division&&$pair!==false)$ids[$pair]=true;
+        }
+        $rows=self::get('/parejas?division='.$division);if(is_wp_error($rows))return $rows;
+        $out=array();
+        foreach($rows as $r){
+            if(!is_array($r))return self::error();
+            $pair=self::id($r['parejaId']??$r['id']??null);
+            if($pair===false||!isset($ids[$pair]))continue;
+            $out[]=array('parejaId'=>$pair,'jugador1'=>array('nombre'=>self::clean_name($r['jugador1']['nombre']??null)),
+                'jugador2'=>array('nombre'=>self::clean_name($r['jugador2']['nombre']??null)));
+        }
+        return $out;
+    }
+
+    private static function league_result_body($body){
+        $allowed=array('divisionId','ligaId','pareja1Id','pareja2Id','set1P1','set1P2','set2P1','set2P2','set3P1','set3P2','esNoJugado');
+        if(!is_array($body)||array_diff(array_keys($body),$allowed))return self::admin_invalid();
+        $out=array();
+        foreach(array('divisionId','ligaId','pareja1Id','pareja2Id') as $key){
+            $id=self::id($body[$key]??null);if($id===false)return self::admin_invalid();$out[$key]=$id;
+        }
+        if($out['pareja1Id']===$out['pareja2Id'])return self::admin_invalid();
+        for($i=1;$i<=3;$i++){
+            $a='set'.$i.'P1';$b='set'.$i.'P2';
+            $j1=self::club_nonnegative_int($body[$a]??null);$j2=self::club_nonnegative_int($body[$b]??null);
+            if($j1===false||$j2===false||$j1>7||$j2>7||($j1===6&&$j2===6))return self::admin_invalid();
+            $out[$a]=$j1;$out[$b]=$j2;
+        }
+        $flag=$body['esNoJugado']??null;
+        if(!is_bool($flag))return self::admin_invalid();
+        if($flag){
+            $s1=array($out['set1P1'],$out['set1P2']);$s2=array($out['set2P1'],$out['set2P2']);
+            if($s1!==$s2||!in_array($s1,array(array(6,0),array(0,6)),true)||$out['set3P1']!==0||$out['set3P2']!==0)return self::admin_invalid();
+        }
+        $out['esNoJugado']=$flag;
+        return $out;
+    }
+
+    public static function league_dispatch($op,$request){
+        $spec=self::league_specs()[$op]??null;
+        if(!$spec||$request->get_method()!==$spec[0])return self::admin_invalid(405);
+        if(!$spec[1]&&!self::global_member_allowed())return self::admin_invalid(403);
+        if($op==='contexto')return self::booking_response(array('canManageLeague'=>self::management_allowed('league'),'canRegisterResults'=>true));
+        if($op==='parejas-partido'){
+            $liga=self::id($request->get_param('liga_id'));$division=self::id($request->get_param('division_id'));
+            if($liga===false||$division===false)return self::admin_invalid();
+            return self::booking_response(self::league_pairs($liga,$division));
+        }
+        if($op==='resultado-crear'){
+            // The club permits any authenticated WordPress member to enter a score.
+            // There is no Jugador -> WordPress identity mapping, so do not claim pair ownership.
+            $body=self::league_result_body($request->get_json_params());if(is_wp_error($body))return $body;
+            $pairs=self::league_pairs($body['ligaId'],$body['divisionId']);if(is_wp_error($pairs))return $pairs;
+            $ids=array_column($pairs,'parejaId');
+            if(!in_array($body['pareja1Id'],$ids,true)||!in_array($body['pareja2Id'],$ids,true))return self::admin_invalid(400);
+            return self::booking_response(self::booking_write('/resultados','POST',$body));
+        }
+        $type=strpos($op,'master')===0?'master':'sin-pareja';$tournament=$type==='master'?'Master':'Liga';
+        $path=$type==='master'?'/inscripciones-torneo':'/jugadores-sin-pareja';
+        $adminOp=in_array($op,array('master-admin','master-editar','master-eliminar','sin-pareja-admin','sin-pareja-editar','sin-pareja-eliminar'),true);
+        if($adminOp&&!self::management_allowed('league'))return self::admin_invalid(403);
+        if($spec[0]==='GET'){
+            $rows=self::get($path.'?torneo='.rawurlencode($tournament));if(is_wp_error($rows))return $rows;
+            return self::booking_response(self::league_signup_projection($type,$rows,$adminOp));
+        }
+        if($spec[0]==='POST'){
+            $body=self::league_signup_body($type,$request->get_json_params());if(is_wp_error($body))return $body;
+            if(!self::league_public_limit())return new WP_Error('cp_signup_limit','Demasiadas inscripciones. Inténtalo más tarde.',array('status'=>429));
+            return self::booking_response(self::booking_write($path,'POST',$body));
+        }
+        $id=self::id($request->get_param('id'));if($id===false)return self::admin_invalid();
+        $rows=self::get($path.'?torneo='.rawurlencode($tournament));if(is_wp_error($rows))return $rows;
+        $found=false;
+        foreach($rows as $current){
+            if(is_array($current)&&self::id($current['id']??null)===$id&&
+                strcasecmp(self::clean_name($current['torneo']??null),$tournament)===0){$found=true;break;}
+        }
+        if(!$found)return self::admin_invalid(403);
+        if($spec[0]==='PUT'){
+            $body=self::league_signup_body($type,$request->get_json_params());if(is_wp_error($body))return $body;
+            return self::booking_response(self::booking_write($path.'/'.$id,'PUT',$body));
+        }
+        return self::booking_response(self::booking_write($path.'/'.$id,'DELETE'));
     }
 
     private static function club_text($value,$limit=200,$required=true) {
