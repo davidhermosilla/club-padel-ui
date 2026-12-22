@@ -194,8 +194,37 @@
     if(!res.ok){const e=new Error(data?.message||'No se pudo completar la operación de clase');e.status=res.status;throw e;}
     return data;
   }
+  const leagueOps={contexto:['GET',true],'sin-pareja':['GET',false],'sin-pareja-admin':['GET',true],
+    'sin-pareja-crear':['POST',false],'sin-pareja-editar':['PUT',true],'sin-pareja-eliminar':['DELETE',true],
+    master:['GET',false],'master-admin':['GET',true],'master-crear':['POST',false],'master-editar':['PUT',true],
+    'master-eliminar':['DELETE',true],'parejas-partido':['GET',true],'resultado-crear':['POST',true]};
+  async function league(operation,params={},body){
+    if(!Object.prototype.hasOwnProperty.call(leagueOps,operation)||!cfg.league)throw new Error('Operación de liga no permitida');
+    const [verb,secure]=leagueOps[operation];const u=localUrl(cfg.league);
+    if(u.searchParams.has('rest_route'))u.searchParams.set('rest_route',u.searchParams.get('rest_route').replace(/\/$/,'')+'/'+operation);
+    else u.pathname=u.pathname.replace(/\/$/,'')+'/'+operation;
+    if(['sin-pareja-editar','sin-pareja-eliminar','master-editar','master-eliminar'].includes(operation)){
+      if(!/^\d+$/.test(String(params.id))||Number(params.id)<=0)throw new Error('Inscripción inválida');
+      u.searchParams.set('id',String(params.id));
+    }
+    if(operation==='parejas-partido'){
+      for(const key of ['liga_id','division_id']){
+        if(!/^\d+$/.test(String(params[key]))||Number(params[key])<=0)throw new Error('Liga o división inválida');
+        u.searchParams.set(key,String(params[key]));
+      }
+    }
+    const write=verb==='POST'||verb==='PUT';
+    const payload=write?(typeof body==='string'?JSON.stringify(JSON.parse(body)):JSON.stringify(body||{})):undefined;
+    const send=async()=>fetch(u,{method:verb,credentials:'same-origin',cache:'no-store',
+      headers:{...(secure?{'X-WP-Nonce':await getNonce()}:{}),...(write?{'Content-Type':'application/json'}:{})},...(write?{body:payload}:{})});
+    let res=await send();
+    if(secure&&verb==='GET'&&res.status===403){noncePromise=null;res=await send();}
+    let data=null;try{data=await res.json();}catch(_){}
+    if(!res.ok){const e=new Error(data?.message||'No se pudo completar la operación de liga');e.status=res.status;throw e;}
+    return data;
+  }
   function escapeHtml(value) {
     return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
-  window.ClubPadelApi=Object.freeze({get,response,ajax,escapeHtml,manageAjax,booking,bookingAjax,classes});
+  window.ClubPadelApi=Object.freeze({get,response,ajax,escapeHtml,manageAjax,booking,bookingAjax,classes,league});
 })();

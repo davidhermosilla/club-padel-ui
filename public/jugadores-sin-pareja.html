@@ -50,35 +50,35 @@
   const recargar = buscar('recargar');
   const inscritos = buscar('inscritos');
   const estado = buscar('estado');
-  const usuario = pagina.querySelector('#user-info');
+
   const rol = pagina.querySelector('#role-info');
-  const apiUrl = 'https://club-padel-api-12f28391bbbd.herokuapp.com';
-  const autorizacion = 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz';
+
+
   const rutaRegistros = '/jugadores-sin-pareja';
   const torneo = 'Liga';
   let editando = null;
   let ocupado = false;
 
   async function solicitar(ruta, method = 'GET', datos) {
-    const headers = { Authorization: autorizacion, Accept: 'application/json' };
-    const opciones = { method, headers };
-    if (datos) {
-      headers['Content-Type'] = 'application/json';
-      opciones.body = JSON.stringify(datos);
+    const path = new URL(ruta, location.origin).pathname;
+    let operation, params = {};
+    if (method === 'GET' && path === rutaRegistros) {
+      operation = 'sin-pareja' + (rol.value === 'administrador' ? '-admin' : '');
+    } else if (method === 'POST' && path === rutaRegistros) {
+      operation = 'sin-pareja-crear';
+    } else if (['PUT', 'DELETE'].includes(method) && path.startsWith(rutaRegistros + '/')) {
+      params.id = path.slice(rutaRegistros.length + 1);
+      operation = 'sin-pareja' + (method === 'PUT' ? '-editar' : '-eliminar');
+    } else {
+      throw new Error('Operación no permitida.');
     }
-    const respuesta = await fetch(apiUrl + ruta, opciones);
-    if (!respuesta.ok) {
-      if (respuesta.status === 409 && ['POST', 'PUT'].includes(method)) {
-        throw new Error('Este jugador ya está apuntado a la Liga.');
-      }
-      if (respuesta.status === 401 || respuesta.status === 403) {
-        throw new Error('La API no autoriza esta operación.');
-      }
-      const error = await respuesta.json().catch(() => null);
-      const mensaje = error?.message ?? error?.mensaje;
-      throw new Error(typeof mensaje === 'string' ? mensaje : 'No se pudo completar la operación.');
+    try {
+      return await window.ClubPadelApi.league(operation, params, datos);
+    } catch (error) {
+      if (error.status === 409 && ['POST', 'PUT'].includes(method)) throw new Error('Este jugador ya está apuntado a la Liga.');
+      if (error.status === 401 || error.status === 403) throw new Error('No tienes permiso para esta operación.');
+      throw error;
     }
-    if (method === 'GET') return respuesta.json();
   }
 
   function cambiarEdicion(registro = null) {
@@ -176,11 +176,8 @@
     estado.textContent = 'Cargando inscripciones…';
     rol.value = '';
     try {
-      const username = (usuario.value || window.wpData?.username || '').trim();
-      if (username) {
-        const datos = await solicitar('/usuarios/buscar?' + new URLSearchParams({ username }));
-        rol.value = String(datos?.rolName || datos?.rol?.nombre || '').trim().toLowerCase();
-      }
+      const ctx = await window.ClubPadelApi.league('contexto');
+      rol.value = ctx.canManageLeague ? 'administrador' : '';
     } catch (error) {
       rol.value = '';
     }
@@ -196,3 +193,4 @@
   }
 })();
 </script>
+

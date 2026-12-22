@@ -1,4 +1,6 @@
 jQuery(document).ready(function ($) {
+  const formResultados = document.getElementById('wpforms-form-3111');
+  if (!formResultados) return;
   let division = 'wpforms-3111-field_1';
   let pareja1Select = 'wpforms-3111-field_4'; 
   let pareja2Select = 'wpforms-3111-field_8';
@@ -33,17 +35,15 @@ jQuery(document).ready(function ($) {
 
   function cargarLigasYDivisiones() {
     ligaSelect.off('change');
-    $.get({
-      url: 'https://club-padel-api-12f28391bbbd.herokuapp.com/ligas',
-      headers: { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' },
+    window.ClubPadelApi.ajax('ligas', {
+      error: () => ligaSelect.empty().append(new Option('No se pudieron cargar las ligas', '')),
       success: function (ligas) {
         ligaSelect.empty().append('<option value="">Selecciona Liga</option>');
         ligas.forEach(l => {
-          const selected = l.current ? 'selected' : '';
           if (l.current) {
             $('#' + ligaHidden).val(l.id);
           }
-          ligaSelect.append(`<option value="${l.id}" ${selected}>${l.nombre}</option>`);
+          ligaSelect.append(new Option(l.nombre, l.id, Boolean(l.current), Boolean(l.current)));
         });
         cargarDivisiones();
       }
@@ -57,17 +57,18 @@ jQuery(document).ready(function ($) {
   }
 
   function cargarDivisiones() {
+    $('#' + pareja1Select).empty();
+    $('#' + pareja2Select).empty();
     const divisionSelect = $('#' + division);
     divisionSelect.off('change');
     divisionSelect.empty().append('<option value="Cargando divisiones..."></option>');
 
-    $.get({
-      url: 'https://club-padel-api-12f28391bbbd.herokuapp.com/divisiones',
-      headers: { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' },
+    window.ClubPadelApi.ajax('divisiones', {
+      error: () => divisionSelect.empty().append(new Option('No se pudieron cargar las divisiones', '')),
       success: function (divisiones) {
         divisionSelect.empty().append('<option value="">Selecciona División</option>');
         divisiones.forEach(div => {
-          divisionSelect.append(`<option value="${div.id}">${div.nombre}</option>`);
+          divisionSelect.append(new Option(div.nombre, div.id));
         });
       }
     });
@@ -88,19 +89,18 @@ jQuery(document).ready(function ($) {
 
     if (!divisionId || !ligaId) return;
 
-    $.get({
-      url: `https://club-padel-api-12f28391bbbd.herokuapp.com/parejas?division=${divisionId}&liga=${ligaId}`,
-      headers: { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' },
-      success: function (parejas) {
+    window.ClubPadelApi.league('parejas-partido', {liga_id: ligaId, division_id: divisionId}).then(parejas => {
+        if (parseInt($('#' + division).val()) !== divisionId || parseInt($('#' + ligaHidden).val()) !== ligaId) return;
         select1.empty().append('<option value="">Selecciona Pareja 1</option>');
         select2.empty().append('<option value="">Selecciona Pareja 2</option>');
         parejas.forEach(p => {
           const text = `${p.jugador1.nombre} / ${p.jugador2.nombre}`;
-          const option = `<option value="${p.parejaId}">${text}</option>`;
-          select1.append(option);
-          select2.append(option);
+          select1.append(new Option(text, p.parejaId));
+          select2.append(new Option(text, p.parejaId));
         });
-      }
+    }).catch(() => {
+      select1.empty().append(new Option('No se pudieron cargar las parejas', ''));
+      select2.empty().append(new Option('No se pudieron cargar las parejas', ''));
     });
   }
 
@@ -166,18 +166,7 @@ jQuery(document).ready(function ($) {
       esNoJugado: $('#' + esPartidoNoJugado).val() === "true"
     };
 
-    fetch("https://club-padel-api-12f28391bbbd.herokuapp.com/resultados", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz"
-      },
-      body: JSON.stringify(payload)
-    })
-    .then(response => {
-      if (!response.ok) throw new Error("Error en el servidor");
-      return response.json();
-    })
+    window.ClubPadelApi.league('resultado-crear', {}, payload)
     .then(data => {
       console.log("Resultado registrado:", data);
       window.location.href = "https://clubpadelandujar.com/resultados-super-liga/";
@@ -185,11 +174,10 @@ jQuery(document).ready(function ($) {
     .catch(error => {
       console.error("Error al enviar resultado", error);
       ocultarSpinner();
-      alert("Error al enviar el resultado. Inténtalo de nuevo.");
+      alert(error.message || "No se pudo confirmar el resultado. Comprueba el listado antes de volver a enviarlo.");
     });
   }
 
-  const formResultados = document.getElementById("wpforms-form-3111");
   if (formResultados) {
     formResultados.addEventListener("submit", function(e) {
       e.preventDefault();
@@ -201,3 +189,4 @@ jQuery(document).ready(function ($) {
 
   cargarLigasYDivisiones();
 });
+
