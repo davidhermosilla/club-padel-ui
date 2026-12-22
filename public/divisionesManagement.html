@@ -51,19 +51,15 @@
 </div>
 
 <script>
-var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
+const api_url = '';
 $(document).ready(function(){
     // Envío del formulario de nueva división
     $('#form-nueva-division').submit(function(event){
         event.preventDefault();
         var nombre = $('#nombre').val();
-        $.ajax({
+        ClubPadelApi.manageAjax($, {
             url: api_url+'/divisiones',
             type: 'POST',
-            headers: {
-                'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-            },
             data: JSON.stringify({ "nombre": nombre }),
             success: function(data){
                 $('#nombre').val('');
@@ -80,13 +76,9 @@ $(document).ready(function(){
         event.preventDefault();
         var id = $('#editDivisionId').val();
         var nombre = $('#editNombre').val();
-        $.ajax({
+        ClubPadelApi.manageAjax($, {
             url: api_url+'/divisiones/' + id,
             type: 'PUT',
-            headers: {
-                'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-            },
             data: JSON.stringify({ "nombre": nombre }),
             success: function(data){
                 cargarDivisiones();
@@ -107,13 +99,9 @@ $(document).ready(function(){
 
     // Cargar divisiones y poblar la tabla
     function cargarDivisiones(){
-        $.ajax({
+        ClubPadelApi.manageAjax($, {
             url: api_url+'/divisiones',
             type: 'GET',
-            headers: {
-                'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-            },
             dataType: 'json',
             success: function(data){
                 $('#tabla-divisiones tbody').empty();
@@ -121,9 +109,9 @@ $(document).ready(function(){
                     $('#tabla-divisiones tbody').append(`
                         <tr class="has-text-align-center" data-align="center">
                             <td>${division.id}</td>
-                            <td>${division.nombre}</td>
+                            <td>${ClubPadelApi.escapeHtml(division.nombre)}</td>
                             <td>
-                                <button class="editar-division" data-id="${division.id}" data-nombre="${division.nombre}">Editar</button>
+                                <button class="editar-division" data-id="${division.id}" data-nombre="${ClubPadelApi.escapeHtml(division.nombre)}">Editar</button>
                                 <button class="eliminar-division" data-id="${division.id}">Eliminar</button>
                             </td>
                         </tr>
@@ -149,13 +137,9 @@ $(document).ready(function(){
     // Evento para eliminar una división
     $('#tabla-divisiones').on('click', '.eliminar-division', function(){
         var id = $(this).data('id');
-        $.ajax({
+        ClubPadelApi.manageAjax($, {
             url: api_url+'/divisiones/' + id,
             type: 'DELETE',
-            headers: {
-                'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-            },
             success: function(){
                 cargarDivisiones();
             },

@@ -75,7 +75,7 @@
 </figure>
 
 <script>
-var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
+const api_url = '';
 var divisiones = [];
 var jugadores = [];
 var mapaDivisiones = {};
@@ -138,9 +138,8 @@ $(document).ready(function(){
   function cargarDivisionesYJugadores(callback){
     let completado = 0;
 
-    $.get({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/divisiones',
-      headers: { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' },
       success: function(data){
         divisiones = data || [];
         mapaDivisiones = {};
@@ -151,9 +150,8 @@ $(document).ready(function(){
       error: function(xhr){ alert('Error cargando divisiones: ' + (xhr.responseText || xhr.statusText)); }
     });
 
-    $.get({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/jugadores',
-      headers: { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' },
       success: function(data){
         jugadores = data || [];
         rellenarSelect($('#jugador1Pareja'), jugadores, true);
@@ -165,13 +163,9 @@ $(document).ready(function(){
   }
 
   function cargarParejas(){
-    $.ajax({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/parejas',
       type: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-      },
       success: function(data){
         parejasCache = Array.isArray(data) ? data : [];
         tablaParejas.clear();
@@ -183,9 +177,9 @@ $(document).ready(function(){
 
           tablaParejas.row.add([
             pareja.parejaId,
-            mapaDivisiones[pareja.divisionId] || ('División ' + pareja.divisionId),
-            pareja.jugador1?.nombre || '',
-            pareja.jugador2?.nombre || '',
+            ClubPadelApi.escapeHtml(mapaDivisiones[pareja.divisionId] || ('División ' + pareja.divisionId)),
+            ClubPadelApi.escapeHtml(pareja.jugador1?.nombre || ''),
+            ClubPadelApi.escapeHtml(pareja.jugador2?.nombre || ''),
             p1,
             p2,
             total,
@@ -218,13 +212,9 @@ $(document).ready(function(){
     const method = id ? 'PUT' : 'POST';
     const url = id ? api_url + '/parejas/' + id : api_url + '/parejas';
 
-    $.ajax({
+    ClubPadelApi.manageAjax($, {
       url: url,
       type: method,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-      },
       data: payload,
       success: function(){
         alert('Pareja ' + (id ? 'actualizada' : 'añadida') + ' correctamente');
@@ -269,10 +259,9 @@ $(document).ready(function(){
   $('#tabla-parejas tbody').on('click', '.eliminar-pareja', function(){
     const id = $(this).data('id');
     if (confirm(`¿Eliminar la pareja con ID ${id}?`)) {
-      $.ajax({
+      ClubPadelApi.manageAjax($, {
         url: api_url + '/parejas/' + id,
         type: 'DELETE',
-        headers: { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' },
         success: function(){ alert('Pareja eliminada correctamente'); cargarParejas(); },
         error: function(xhr){ alert('Error eliminando pareja: ' + (xhr.responseText || xhr.statusText)); }
       });
@@ -307,13 +296,9 @@ $(document).ready(function(){
 
         const payload = { divisionId: division.id, jugador1Id: jugador1.jugadorId, jugador2Id: jugador2.jugadorId };
 
-        const req = $.ajax({
+        const req = ClubPadelApi.manageAjax($, {
           url: api_url + '/parejas',
           type: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-          },
           data: JSON.stringify(payload)
         });
         peticiones.push(req);
@@ -388,13 +373,9 @@ $(document).ready(function(){
           puntosJugador2: puntosJugador2
         };
 
-        peticiones.push($.ajax({
+        peticiones.push(ClubPadelApi.manageAjax($, {
           url: api_url + '/parejas/' + pareja.parejaId,
           type: 'PUT',
-          headers: {
-            'Content-Type':'application/json',
-            'Authorization':'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-          },
           contentType: 'application/json',
           data: JSON.stringify(body)
         }));

@@ -1,0 +1,118 @@
+/* Shared same-origin client. No Spring URL, credentials or JWT. */
+(function () {
+  'use strict';
+  const cfg = window.clubPadelApiConfig;
+  if (!cfg || window.ClubPadelApi) return;
+  const routes = cfg.routes || {};
+  let noncePromise = null;
+  function localUrl(url) {
+    const u = new URL(url, location.href);
+    if (u.origin !== location.origin) throw new Error('Invalid API origin');
+    return u;
+  }
+  async function getNonce() {
+    if (!noncePromise) {
+      noncePromise = (async () => {
+        const u = localUrl(cfg.session);
+        u.searchParams.set('action','cp_api_session');
+        const res = await fetch(u,{credentials:'same-origin',cache:'no-store'});
+        if(!res.ok) throw new Error('WordPress session unavailable');
+        const j=await res.json();
+        if(!j.success||typeof j.data?.nonce!=='string')throw new Error('WordPress session unavailable');
+        return j.data.nonce;
+      })().catch(e=>{noncePromise=null;throw e;});
+    }
+    return noncePromise;
+  }
+  async function response(operation,params={},options={}) {
+    if(!Object.prototype.hasOwnProperty.call(routes,operation))throw new Error('Unknown club API operation');
+    const u=localUrl(routes[operation]);
+    // The operation registry in WordPress is the trust boundary; only declared query parameters are forwarded.
+    if(operation==='resultados'||operation==='clasificacion') {
+      if(!/^\d+$/.test(String(params.liga_id))||Number(params.liga_id)<=0)throw new Error('Invalid league id');
+      u.searchParams.set('liga_id',String(params.liga_id));
+    }
+    if(operation==='buscar-reserva'||operation==='informe-fechas') {
+      if(!/^\d{2}\/\d{2}\/\d{4}$/.test(String(params.fecha)))throw new Error('Invalid date');
+      u.searchParams.set('fecha',String(params.fecha));
+    }
+    const secure=['mis-reservas','buscar-reserva','informe-fechas'].includes(operation);
+    const send=async()=>fetch(u,{method:'GET',credentials:'same-origin',cache:'no-store',signal:options.signal,
+      headers:secure?{'X-WP-Nonce':await getNonce()}:{}}); 
+    let res=await send();
+    if(secure&&res.status===403){noncePromise=null;res=await send();}
+    return res;
+  }
+  async function get(operation,params={},options={}) {
+    const res=await response(operation,params,options);
+    if(!res.ok){const e=new Error('No se pudieron cargar los datos de la API');e.status=res.status;throw e;}
+    return res.json();
+  }
+  function ajax(operation,options={}) {
+    const p=get(operation,options.params||{}).then(data=>{if(options.success)options.success(data);return data;});
+    // Legacy jQuery-style callbacks, but still explicit named operations and GET only.
+    return p.catch(e=>{if(options.error)options.error(e);else console.error(e.message);});
+  }
+  function managementAction(path, method) {
+    const u = new URL(path, location.origin);
+    if(u.origin!==location.origin)throw new Error('Invalid management origin');
+    const p=u.pathname.replace(/\/$/,'');
+    const verb=String(method||'GET').toUpperCase();
+    const id=/^\d+$/;
+    let m,op,params={};
+    const roots={'/ligas':['ligas-listar','liga-crear','liga-editar','liga-eliminar'],
+      '/divisiones':['divisiones-listar','division-crear','division-editar','division-eliminar'],
+      '/jugadores':['jugadores-listar','jugador-crear','jugador-editar','jugador-eliminar'],
+      '/parejas':['parejas-listar','pareja-crear','pareja-editar','pareja-eliminar']};
+    if(Object.prototype.hasOwnProperty.call(roots,p)) {
+      if(verb==='GET')op=roots[p][0];else if(verb==='POST')op=roots[p][1];
+    } else if((m=p.match(/^\/(ligas|divisiones|jugadores|parejas)\/(\d+)$/))) {
+      const root=roots['/'+m[1]];params.id=m[2];if(verb==='PUT')op=root[2];else if(verb==='DELETE')op=root[3];
+    } else if(p==='/clasificaciones'&&verb==='GET'&&id.test(u.searchParams.get('ligaId')||'')) {
+      op='clasificacion-listar';params.liga_id=u.searchParams.get('ligaId');
+    } else if((m=p.match(/^\/clasificaciones\/(\d+)$/))&&verb==='PUT') {
+      op='clasificacion-editar';params.id=m[1];
+    } else if((m=p.match(/^\/ligas\/(\d+)\/parejas\/(\d+)$/))&&verb==='DELETE'){
+      op='liga-pareja-eliminar';params.liga_id=m[1];params.pareja_id=m[2];
+    } else if((m=p.match(/^\/resultados\/liga\/(\d+)$/))&&verb==='GET'){
+      op='resultados-listar';params.liga_id=m[1];
+    } else if((m=p.match(/^\/resultados\/(\d+)$/))&&verb==='DELETE'){
+      op='resultado-eliminar';params.id=m[1];
+    }
+    if(!op)throw new Error('Operación de gestión no permitida');
+    return {op,params,verb};
+  }
+  async function manageResponse(options) {
+    const {op,params,verb}=managementAction(options.url,options.type||options.method||'GET');
+    const root=localUrl(cfg.management);
+    // REST permalink may use a query parameter (plain permalinks).
+    if(root.searchParams.has('rest_route'))root.searchParams.set('rest_route',root.searchParams.get('rest_route').replace(/\/$/,'')+'/'+op);
+    else root.pathname=root.pathname.replace(/\/$/,'')+'/'+op;
+    Object.entries(params).forEach(([k,v])=>root.searchParams.set(k,v));
+    let body;
+    if(verb==='PUT'||verb==='POST')body=typeof options.data==='string'?JSON.stringify(JSON.parse(options.data)):JSON.stringify(options.data||{});
+    const send=async()=>fetch(root,{method:verb,credentials:'same-origin',cache:'no-store',headers:{'X-WP-Nonce':await getNonce(),...(body?{'Content-Type':'application/json'}:{})},...(body?{body}:{})});
+    let res=await send();
+    // Refresh WordPress nonce only for reads. Never replay a mutation automatically.
+    if(verb==='GET'&&res.status===403){noncePromise=null;res=await send();}
+    let data=null;try{data=await res.json();}catch(_){}
+    if(!res.ok){const e=new Error(data?.message||'No se pudo completar la operación');e.status=res.status;e.responseJSON=data;throw e;}
+    return data;
+  }
+  function manageAjax(jq,options) {
+    const d=jq.Deferred();
+    manageResponse(options).then(data=>{
+      if(options.success)options.success(data,'success');
+      d.resolve(data,'success');
+    }).catch(e=>{
+      const xhr={status:e.status||0,statusText:e.message,responseText:e.responseJSON?.message||e.message,responseJSON:e.responseJSON};
+      if(options.error)options.error(xhr,'error',e.message);
+      d.reject(xhr,'error',e.message);
+    });
+    return d.promise();
+  }
+  function escapeHtml(value) {
+    return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  window.ClubPadelApi=Object.freeze({get,response,ajax,escapeHtml,manageAjax});
+})();

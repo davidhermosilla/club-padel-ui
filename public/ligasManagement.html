@@ -70,10 +70,7 @@
 </figure>
 
 <script>
-var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
-var headers = {
-  'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-};
+const api_url = '';
 var ultimaDivisionSeleccionada = localStorage.getItem('ultimaDivisionSeleccionada') || "";
 const DIVISIONES_EXCLUIDAS_COMBO = ['retirados', 'nuevasparejas'];
 
@@ -92,16 +89,15 @@ $(document).ready(function(){
   });
 
   function cargarDivisiones() {
-    $.get({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/divisiones',
-      headers,
       success: function(data) {
         const filtro = $('#filtroDivision');
         filtro.empty().append('<option value="">Todas</option>');
         data.forEach(d => {
           if (!mostrarDivisionEnCombo(d.nombre)) return;
           const selected = d.nombre === ultimaDivisionSeleccionada ? 'selected' : '';
-          filtro.append(`<option value="${d.nombre}" ${selected}>${d.nombre}</option>`);
+          filtro.append(`<option value="${ClubPadelApi.escapeHtml(d.nombre)}" ${selected}>${ClubPadelApi.escapeHtml(d.nombre)}</option>`);
         });
         filtro.trigger('change');
       }
@@ -109,22 +105,21 @@ $(document).ready(function(){
   }
 
   function cargarLigas(){
-    $.get({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/ligas',
-      headers,
       success: function(data){
         tablaLigas.clear();
         $.each(data, function(i, liga){
           const esActual = liga.current ? 'Sí' : 'No';
           tablaLigas.row.add([
             liga.id,
-            liga.nombre,
+            ClubPadelApi.escapeHtml(liga.nombre),
             liga.fechaInicio,
             liga.fechaFin,
             esActual,
-            `<button class="editar-liga" data-id="${liga.id}" data-nombre="${liga.nombre}" data-inicio="${liga.fechaInicio}" data-fin="${liga.fechaFin}" data-actual="${liga.current}">Editar</button>
+            `<button class="editar-liga" data-id="${liga.id}" data-nombre="${ClubPadelApi.escapeHtml(liga.nombre)}" data-inicio="${liga.fechaInicio}" data-fin="${liga.fechaFin}" data-actual="${liga.current}">Editar</button>
              <button class="eliminar-liga" data-id="${liga.id}">Eliminar</button>
-             <button class="ver-clasificacion" data-id="${liga.id}" data-nombre="${liga.nombre}">Ver Clasificación</button>`
+             <button class="ver-clasificacion" data-id="${liga.id}" data-nombre="${ClubPadelApi.escapeHtml(liga.nombre)}">Ver Clasificación</button>`
           ]);
         });
         tablaLigas.draw();
@@ -135,9 +130,8 @@ $(document).ready(function(){
   function cargarClasificacion(ligaId, nombreLiga){
     $('#ligaIdSeleccionada').val(ligaId);
     $('#nombre-liga-seleccionada').text(nombreLiga);
-    $.get({
+    ClubPadelApi.manageAjax($, {
       url: `${api_url}/clasificaciones?ligaId=${ligaId}`,
-      headers,
       success: function(data){
         tablaClasificacion.clear();
         $.each(data, function(i, c){
@@ -148,9 +142,9 @@ $(document).ready(function(){
             ? `${c.pareja.jugador1.nombre} / ${c.pareja.jugador2.nombre}` : '-';
           const parejaId = c.pareja?.id || '';
           tablaClasificacion.row.add([
-            `<span data-division-id="${divisionId}">${divisionNombre}</span>`,
+            `<span data-division-id="${divisionId}">${ClubPadelApi.escapeHtml(divisionNombre)}</span>`,
             `<input type="number" class="edit-clas" data-id="${c.id}" data-field="posicion" value="${c.posicion ?? ''}" style="width:50px">`,
-            `<span data-pareja-id="${parejaId}">${parejaNombre}</span>`,
+            `<span data-pareja-id="${parejaId}">${ClubPadelApi.escapeHtml(parejaNombre)}</span>`,
             `<input type="number" class="edit-clas" data-id="${c.id}" data-field="pj" value="${c.partidosJugados ?? ''}" style="width:50px">`,
             `<input type="number" class="edit-clas" data-id="${c.id}" data-field="pg" value="${c.partidosGanados ?? ''}" style="width:50px">`,
             `<input type="number" class="edit-clas" data-id="${c.id}" data-field="pp" value="${c.partidosPerdidos ?? ''}" style="width:50px">`,
@@ -188,10 +182,9 @@ $(document).ready(function(){
       posicion: parseInt(fila.find('[data-field="posicion"]').val()) || 0
     };
 
-    $.ajax({
+    ClubPadelApi.manageAjax($, {
       url: `${api_url}/clasificaciones/${id}`,
       type: 'PUT',
-      headers: { ...headers, 'Content-Type': 'application/json' },
       data: JSON.stringify(data),
       success: function(){
         console.log('Clasificación actualizada');
@@ -207,10 +200,9 @@ $(document).ready(function(){
     const ligaId = $(this).data('liga-id');
     const nombreLiga = $('#nombre-liga-seleccionada').text();
     if (confirm('¿Eliminar esta pareja de la liga?')) {
-      $.ajax({
+      ClubPadelApi.manageAjax($, {
         url: `${api_url}/ligas/${ligaId}/parejas/${parejaId}`,
         type: 'DELETE',
-        headers,
         success: function(){
           cargarClasificacion(ligaId, nombreLiga);
         },
@@ -243,10 +235,9 @@ $(document).ready(function(){
     const method = id ? 'PUT' : 'POST';
     const url = api_url + '/ligas' + (id ? '/' + id : '');
 
-    $.ajax({
+    ClubPadelApi.manageAjax($, {
       url,
       type: method,
-      headers: { ...headers, 'Content-Type': 'application/json' },
       data: JSON.stringify(data),
       success: function(){
         $('#form-liga')[0].reset();
@@ -295,10 +286,9 @@ $(document).ready(function(){
   $('#tabla-ligas tbody').on('click', '.eliminar-liga', function(){
     var id = $(this).data('id');
     if (confirm("¿Seguro que deseas eliminar esta liga?")) {
-      $.ajax({
+      ClubPadelApi.manageAjax($, {
         url: api_url + '/ligas/' + id,
         type: 'DELETE',
-        headers,
         success: function(){
           cargarLigas();
           tablaClasificacion.clear().draw();
