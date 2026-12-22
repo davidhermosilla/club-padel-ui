@@ -120,7 +120,6 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.4.0/jspdf.umd.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.20/jspdf.plugin.autotable.min.js"></script>
     <script>
-        var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
         async function buscar() {
             const fechaIni = new Date(document.getElementById('fechaIni').value);
             const fechaFin = new Date(document.getElementById('fechaFin').value);
@@ -154,15 +153,9 @@
                 const yyyy = i.getFullYear();
                 const dia = `${dd}/${mm}/${yyyy}`;
 
-                const url = `${api_url}/informes/buscar?fecha=${dia}`;
                 try {
-                    const response = await fetch(url, {
-                        method: 'GET', // o 'POST', 'PUT', 'DELETE', etc.
-                        headers: {
-                            'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz',
-                            'Content-Type': 'application/json',
-                        }
-                    });
+                    const response = await ClubPadelApi.response('informe-fechas',{fecha:dia});
+                    if (!response.ok) throw new Error('HTTP '+response.status);
                     const data = await response.json();
                     if (index==0) {
                         mostrarTablaResumen(data.totalPagosContado, data.totalPagosTarjeta, data.totalGastos, dia,true);
@@ -224,10 +217,10 @@
                 const row = document.createElement('tr');
                 row.innerHTML = `
                     <td>${pago.id}</td>
-                    <td>${pago.detalle}</td>
+                    <td>${ClubPadelApi.escapeHtml(pago.detalle)}</td>
                     <td>${pago.cantidad}</td>
-                    <td>${pago.metodoPago}</td>
-                    <td>${pago.fechaPago}</td>
+                    <td>${ClubPadelApi.escapeHtml(pago.metodoPago)}</td>
+                    <td>${ClubPadelApi.escapeHtml(pago.fechaPago)}</td>
                 `;
                 tbody.appendChild(row);
             });
@@ -243,10 +236,10 @@
                 const row = document.createElement('tr');
                 row.innerHTML = `
                     <td>${gasto.id}</td>
-                    <td>${gasto.detalle}</td>
+                    <td>${ClubPadelApi.escapeHtml(gasto.detalle)}</td>
                     <td>${gasto.cantidad}</td>
-                    <td>${gasto.metodo}</td>
-                    <td>${gasto.fechaGasto}</td>
+                    <td>${ClubPadelApi.escapeHtml(gasto.metodo)}</td>
+                    <td>${ClubPadelApi.escapeHtml(gasto.fechaGasto)}</td>
                 `;
                 tbody.appendChild(row);
             });
