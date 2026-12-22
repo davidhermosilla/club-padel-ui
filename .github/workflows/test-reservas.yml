@@ -1,0 +1,34 @@
+name: Validar reservas sin tocar producción
+
+on:
+  pull_request:
+    paths:
+      - 'public/reservas.html'
+      - 'public/cerrar-liberar-pistas.html'
+      - 'plugins/club-padel-plugin/**'
+      - 'functions.php'
+      - '.github/workflows/test-reservas.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-reservas:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: PHP contracts and common client
+        run: |
+          php -l functions.php
+          php -l plugins/club-padel-plugin/club-padel-plugin.php
+          php plugins/club-padel-plugin/tests/global-contract.php
+          node plugins/club-padel-plugin/tests/global-client.cjs
+      - name: Install isolated local browser test dependencies
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+          curl --fail --location --silent --show-error https://code.jquery.com/jquery-3.5.1.min.js --output "$RUNNER_TEMP/jquery.min.js"
+          echo "f7f6a5894f1d19ddad6fa392b2ece2c5e578cbf7da4ea805b6885eb6985b6e3d  $RUNNER_TEMP/jquery.min.js" | sha256sum --check
+      - name: Exercise reservation screens against fixtures only
+        run: python plugins/club-padel-plugin/tests/reservas-ui.py --root . --jquery "$RUNNER_TEMP/jquery.min.js"
