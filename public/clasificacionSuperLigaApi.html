@@ -43,8 +43,6 @@
   </table>
 
 <script>
-const API_BASE = 'https://club-padel-api-12f28391bbbd.herokuapp.com';
-const AUTH_HEADER = { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' };
 let divisionMap = {};
 let clasificacionData = [];
 let dataTable;
@@ -55,16 +53,14 @@ function mostrarDivisionEnCombo(nombre) {
 }
 
 function cargarDivisiones(callback) {
-  $.ajax({
-    url: `${API_BASE}/divisiones`,
-    headers: AUTH_HEADER,
+  ClubPadelApi.ajax('divisiones', {
     success: function(divisiones) {
       const select = $('#filtro-division');
       select.empty();
       divisiones.forEach(d => {
         divisionMap[d.id] = d.nombre;
         if (!mostrarDivisionEnCombo(d.nombre)) return;
-        select.append(`<option value="${d.nombre}">${d.nombre}</option>`);
+        select.append($('<option>').val(d.nombre).text(d.nombre));
       });
       if (callback) callback();
     }
@@ -72,9 +68,7 @@ function cargarDivisiones(callback) {
 }
 
 function cargarLigas() {
-  $.ajax({
-    url: `${API_BASE}/ligas`,
-    headers: AUTH_HEADER,
+  ClubPadelApi.ajax('ligas', {
     success: function(ligas) {
       const select = $('#liga-select');
       select.empty();
@@ -84,7 +78,7 @@ function cargarLigas() {
         if (l.current && ligaActualId === null) {
           ligaActualId = l.id;
         }
-        select.append(`<option value="${l.id}" ${selected}>${l.nombre}</option>`);
+        select.append($('<option>').val(l.id).prop('selected', !!selected).text(l.nombre));
       });
       if (ligaActualId !== null) {
         $('#liga-select').val(ligaActualId);
@@ -95,9 +89,8 @@ function cargarLigas() {
 }
 
 function cargarClasificacion(ligaId) {
-  $.ajax({
-    url: `${API_BASE}/clasificaciones?ligaId=${ligaId}`,
-    headers: AUTH_HEADER,
+  ClubPadelApi.ajax('clasificacion', {
+      params: { liga_id: ligaId },
     success: function(clasificacion) {
       clasificacionData = clasificacion.map(c => ([
         c.division?.nombre || `División ${c.divisionId}`,
@@ -130,6 +123,7 @@ $(document).ready(function () {
     language: { url: 'https://cdn.datatables.net/plug-ins/1.13.4/i18n/es-ES.json' },
     order: [[1, 'asc']],
     columnDefs: [
+        { targets: '_all', render: $.fn.dataTable.render.text() },
       { targets: 0, visible: false } // Oculta la columna "División"
     ]
   });
