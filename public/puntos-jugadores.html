@@ -66,7 +66,6 @@
     <div id="table-container"></div>
 
     <script>
-      const API_URL = "https://club-padel-api-12f28391bbbd.herokuapp.com";
 
       function getMasterCategory(position) {
         if (position <= 32) return "Oro";
@@ -83,12 +82,7 @@
       async function loadAndShowTable() {
         try {
           // Obtener jugadores con puntos
-          const response = await fetch(API_URL + "/jugadores", {
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
-            },
-          });
+          const response = await ClubPadelApi.response('puntos-jugadores');
 
           if (!response.ok) {
             throw new Error("Error al cargar los datos");
@@ -128,7 +122,7 @@
 
             html += "<tr>";
             html += `<td>${position}</td>`;
-            html += `<td>${jugador.jugador}</td>`;
+            html += `<td>${ClubPadelApi.escapeHtml(jugador.jugador)}</td>`;
             html += `<td>${jugador.puntos.toFixed(3)}</td>`;
             html += `<td class="${masterClass}">${master}</td>`;
             html += "</tr>";
