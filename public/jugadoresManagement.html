@@ -68,7 +68,7 @@
 </div>
 
 <script>
-var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
+const api_url = '';
 
 $(document).ready(function(){
   // DataTable en español
@@ -82,13 +82,9 @@ $(document).ready(function(){
     var nombre = $('#nombreJugador').val().trim();
     if (!nombre) return;
 
-    $.ajax({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/jugadores',
       type: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-      },
       contentType: 'application/json',
       data: JSON.stringify({ nombre: nombre }),
       success: function() {
@@ -109,13 +105,9 @@ $(document).ready(function(){
     var nombre = $('#editNombreJugador').val().trim();
     if (!jugadorId || !nombre) return;
 
-    $.ajax({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/jugadores/' + jugadorId,
       type: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-      },
       contentType: 'application/json',
       data: JSON.stringify({ nombre: nombre }),
       success: function() {
@@ -158,13 +150,9 @@ $(document).ready(function(){
         var nombre = raw.split('|')[0].trim();
         if (!nombre) return;
 
-        requests.push($.ajax({
+        requests.push(ClubPadelApi.manageAjax($, {
           url: api_url + '/jugadores',
           type: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-          },
           contentType: 'application/json',
           data: JSON.stringify({ nombre: nombre })
         }));
@@ -186,21 +174,17 @@ $(document).ready(function(){
 
   // Cargar y pintar jugadores
   function cargarJugadores() {
-    $.ajax({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/jugadores',
       type: 'GET',
       dataType: 'json',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-      },
       success: function(data) {
         tablaJugadores.clear();
         $.each(data, function(_, jugador) {
           tablaJugadores.row.add([
             jugador.jugadorId,
-            jugador.nombre,
-            `<button class="editar-jugador" data-id="${jugador.jugadorId}" data-nombre="${jugador.nombre}">Editar</button>
+            ClubPadelApi.escapeHtml(jugador.nombre),
+            `<button class="editar-jugador" data-id="${jugador.jugadorId}" data-nombre="${ClubPadelApi.escapeHtml(jugador.nombre)}">Editar</button>
              <button class="eliminar-jugador" data-id="${jugador.jugadorId}">Eliminar</button>`
           ]);
         });
@@ -230,13 +214,9 @@ $(document).ready(function(){
     var jugadorId = $(this).data('id');
     if (!confirm('¿Eliminar el jugador con ID ' + jugadorId + '?')) return;
 
-    $.ajax({
+    ClubPadelApi.manageAjax($, {
       url: api_url + '/jugadores/' + jugadorId,
       type: 'DELETE',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
-      },
       success: function() { cargarJugadores(); },
       error: function(xhr) {
         console.error('Error al eliminar jugador:', xhr.responseText || xhr.statusText);
