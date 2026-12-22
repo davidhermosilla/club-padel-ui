@@ -60,7 +60,7 @@ function check($ok,$msg) {
     ++$count;
 }
 require __DIR__.'/../club-padel-plugin.php';
-check($hookCount === (getenv('CP_TEST_LEGACY_ACTIVE')==='yes' ? 0 : 6), 'Only active replacement registers global hooks');
+check($hookCount === (getenv('CP_TEST_LEGACY_ACTIVE')==='yes' ? 0 : 7), 'Only active replacement registers global hooks');
 Club_Padel_Plugin::global_routes();
 check(count($routes)===9,'Global gateway exposes exactly 9 named GET routes');
 foreach($routes as $route) check($route['methods']==='GET','Read only');
@@ -336,3 +336,64 @@ $v=Club_Padel_Plugin::booking_dispatch('crear',new FakeRequest(array(),'POST',$b
 check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Only WordPress administrator can book BAR');
 check(count($queue)===0,'All booking fixtures used');
 fwrite(STDOUT,"PASS $count combined assertions (including booking ownership and notifications).\n");
+$routes=array();Club_Padel_Plugin::class_routes();
+check(count($routes)===9,'Nine named class routes');
+function class_actor_fixture($role='socio propietario',$id=7){
+    return response(200,array('username'=>'socio-fixture','rolName'=>$role,'userId'=>$id));
+}
+$zone=new DateTimeZone('Europe/Madrid');$future=(new DateTimeImmutable('now',$zone))->modify('+3 days');
+$past=(new DateTimeImmutable('now',$zone))->modify('-3 days');$soon=(new DateTimeImmutable('now',$zone))->modify('+2 hours');
+function class_fixture($trainer='socio-fixture',$players=array(),$date=null,$time='16:00',$id=5){
+    global $future;
+    return array('id'=>$id,'fecha'=>$date??$future->format('Y-m-d'),'horaInicio'=>$time,'entrenadorUsername'=>$trainer,'jugadores'=>$players);
+}
+$player=array('jugadorId'=>7,'username'=>'socio-fixture','pagoEstado'=>'CONTADO','email'=>'hidden@example.invalid');
+$other=array('jugadorId'=>8,'username'=>'other','pagoEstado'=>'TARJETA');
+$loggedIn=false;$n=count($requests);
+$v=Club_Padel_Plugin::class_dispatch('lista',new FakeRequest());
+check(is_wp_error($v)&&count($requests)===$n,'Classes require authenticated session');
+$loggedIn=true;$wpRoles=array('subscriber');
+$queue[]=class_actor_fixture();$queue[]=response(200,array(class_fixture('trainer',array($player,$other)),
+    class_fixture('trainer',array($other),$past->format('Y-m-d'),'16:00',6),
+    class_fixture('trainer',array($player),$past->format('Y-m-d'),'16:00',7)));
+$v=Club_Padel_Plugin::class_dispatch('lista',new FakeRequest());
+check(count($v->data)===2&&$v->data[0]['jugadores'][0]['jugadorId']===7&&!isset($v->data[0]['jugadores'][1]['jugadorId'])&&
+    !isset($v->data[0]['jugadores'][0]['pagoEstado'])&&!isset($v->data[0]['jugadores'][0]['email']),'Member class list retains only own past history and hides unrelated ids, payment states and email');
+$queue[]=class_actor_fixture();$queue[]=response(200,class_fixture('trainer'));$n=count($requests);
+$v=Club_Padel_Plugin::class_dispatch('apuntar',new FakeRequest(array('id'=>5,'jugador_id'=>8),'PUT'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Member cannot enrol another user');
+$queue[]=class_actor_fixture();$queue[]=response(200,class_fixture('trainer'));$queue[]=response(200,class_fixture('trainer',array($player)));
+$v=Club_Padel_Plugin::class_dispatch('apuntar',new FakeRequest(array('id'=>5,'jugador_id'=>7),'PUT'));
+check($v->data===array('ok'=>true)&&$requests[count($requests)-1][0]==='https://api.example.invalid/clases/5/jugadores/7','Member mock enrolment uses matched identity');
+$queue[]=class_actor_fixture();$queue[]=response(200,class_fixture('trainer',array($player),$soon->format('Y-m-d'),$soon->format('H:i')));$n=count($requests);
+$v=Club_Padel_Plugin::class_dispatch('baja',new FakeRequest(array('id'=>5,'jugador_id'=>7),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===412&&count($requests)===$n+2,'Member departure blocked within 18 hours before class');
+$queue[]=class_actor_fixture();$queue[]=response(200,class_fixture('trainer',array($player)));$queue[]=response(200,array());
+$v=Club_Padel_Plugin::class_dispatch('baja',new FakeRequest(array('id'=>5,'jugador_id'=>7),'DELETE'));
+check($v->data===array('ok'=>true),'Member may leave their own class outside the deadline');
+$wpRoles=array('entrenador');$queue[]=class_actor_fixture('entrenador');$queue[]=response(200,class_fixture('other-trainer',array($player)));$n=count($requests);
+$v=Club_Padel_Plugin::class_dispatch('cancelar',new FakeRequest(array('id'=>5),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Trainer cannot cancel another trainer class');
+$queue[]=class_actor_fixture('entrenador');$queue[]=response(200,class_fixture('socio-fixture',array($player)));$queue[]=response(204,array());
+$v=Club_Padel_Plugin::class_dispatch('cancelar',new FakeRequest(array('id'=>5),'DELETE'));
+check($v->data===array('ok'=>true),'Trainer may cancel own future class');
+$queue[]=class_actor_fixture('entrenador');$n=count($requests);
+$v=Club_Padel_Plugin::class_dispatch('crear',new FakeRequest(array(),'POST',array('fecha'=>$future->format('Y-m-d'),'horaInicio'=>'16:30','entrenadorId'=>88)));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+1,'Trainer may not forge trainer id');
+$queue[]=class_actor_fixture('entrenador');$queue[]=response(201,class_fixture());
+$v=Club_Padel_Plugin::class_dispatch('crear',new FakeRequest(array(),'POST',array('fecha'=>$future->format('Y-m-d'),'horaInicio'=>'16:30','entrenadorId'=>7)));
+check($v->data===array('ok'=>true)&&json_decode($requests[count($requests)-1][1]['body'],true)['entrenadorId']===7,'Class creation uses authenticated trainer id');
+$queue[]=class_actor_fixture('entrenador');$queue[]=response(200,array(class_fixture('socio-fixture',array($other),$past->format('Y-m-d'))));
+$v=Club_Padel_Plugin::class_dispatch('pagos',new FakeRequest());
+check($v->data[0]['jugadores'][0]['pagoEstado']==='TARJETA'&&$requests[count($requests)-1][0]==='https://api.example.invalid/clases?entrenador=socio-fixture','Trainer sees own class payments only');
+$queue[]=class_actor_fixture('entrenador');$queue[]=response(200,class_fixture('other-trainer',array($other)));$n=count($requests);
+$v=Club_Padel_Plugin::class_dispatch('pagar',new FakeRequest(array('id'=>5,'jugador_id'=>8,'modalidad'=>'CONTADO'),'PUT'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Trainer cannot modify other trainer payments');
+$queue[]=class_actor_fixture('entrenador');$queue[]=response(200,class_fixture('socio-fixture',array($other)));$n=count($requests);
+$v=Club_Padel_Plugin::class_dispatch('pagar',new FakeRequest(array('id'=>5,'jugador_id'=>9,'modalidad'=>'CONTADO'),'PUT'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Only enrolled pupil payment can be modified');
+$queue[]=class_actor_fixture('entrenador');$queue[]=response(200,class_fixture('socio-fixture',array($other)));$queue[]=response(200,array());
+$v=Club_Padel_Plugin::class_dispatch('pagar',new FakeRequest(array('id'=>5,'jugador_id'=>8,'modalidad'=>'CONTADO'),'PUT'));
+check($v->data===array('ok'=>true)&&$requests[count($requests)-1][0]==='https://api.example.invalid/clases/5/jugadores/8/pagado?modalidad=CONTADO','Mock own class payment with fixed modality');
+check(count($queue)===0,'All class fixtures used');
+fwrite(STDOUT,"PASS $count combined assertions (including class ownership, enrolment and payment authorization).\n");

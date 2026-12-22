@@ -168,8 +168,34 @@
     });
     return d.promise();
   }
+  const classOps={lista:'GET',usuarios:'GET',crear:'POST',apuntar:'PUT',baja:'DELETE',cancelar:'DELETE',pagos:'GET',pagar:'PUT',pendiente:'PUT'};
+  async function classes(operation,params={},body){
+    if(!Object.prototype.hasOwnProperty.call(classOps,operation)||!cfg.classes)throw new Error('Operación de clase no permitida');
+    const verb=classOps[operation];const u=localUrl(cfg.classes);
+    if(u.searchParams.has('rest_route'))u.searchParams.set('rest_route',u.searchParams.get('rest_route').replace(/\/$/,'')+'/'+operation);
+    else u.pathname=u.pathname.replace(/\/$/,'')+'/'+operation;
+    if(['apuntar','baja','cancelar','pagar','pendiente'].includes(operation)){
+      if(!/^\d+$/.test(String(params.id))||Number(params.id)<=0)throw new Error('Clase inválida');
+      u.searchParams.set('id',String(params.id));
+    }
+    if(['apuntar','baja','pagar','pendiente'].includes(operation)){
+      if(!/^\d+$/.test(String(params.jugador_id))||Number(params.jugador_id)<=0)throw new Error('Jugador inválido');
+      u.searchParams.set('jugador_id',String(params.jugador_id));
+    }
+    if(operation==='pagar'){
+      if(!['CONTADO','TARJETA'].includes(params.modalidad))throw new Error('Modalidad inválida');
+      u.searchParams.set('modalidad',params.modalidad);
+    }
+    const payload=operation==='crear'?(typeof body==='string'?JSON.stringify(JSON.parse(body)):JSON.stringify(body||{})):undefined;
+    const send=async()=>fetch(u,{method:verb,credentials:'same-origin',cache:'no-store',headers:{'X-WP-Nonce':await getNonce(),...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:payload}:{})});
+    let res=await send();
+    if(verb==='GET'&&res.status===403){noncePromise=null;res=await send();}
+    let data=null;try{data=await res.json();}catch(_){}
+    if(!res.ok){const e=new Error(data?.message||'No se pudo completar la operación de clase');e.status=res.status;throw e;}
+    return data;
+  }
   function escapeHtml(value) {
     return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
-  window.ClubPadelApi=Object.freeze({get,response,ajax,escapeHtml,manageAjax,booking,bookingAjax});
+  window.ClubPadelApi=Object.freeze({get,response,ajax,escapeHtml,manageAjax,booking,bookingAjax,classes});
 })();

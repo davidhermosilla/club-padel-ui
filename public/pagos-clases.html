@@ -94,8 +94,7 @@
   </div>
 
   <script>
-    const API_URL = "https://club-padel-api-12f28391bbbd.herokuapp.com";
-    const AUTH_HEADER = "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz";
+
     const PAGE_SIZE = 4;
 
     const state = {
@@ -116,41 +115,9 @@
         .replace(/'/g, "&#39;");
     }
 
-    function waitForUserInfo({ timeout = 10000, pollMs = 200 } = {}) {
-      return new Promise((resolve) => {
-        const el = document.getElementById("user-info");
-        const done = (val) => { cleanup(); resolve(val || null); };
-        if (el && el.value) return resolve(el.value);
-        let toId, pollId, obs;
-        const check = () => { if (el && el.value) done(el.value); };
-        const onUserReady = () => check();
-        const cleanup = () => {
-          if (toId) clearTimeout(toId);
-          if (pollId) clearInterval(pollId);
-          if (obs) obs.disconnect();
-          el && el.removeEventListener("userReady", onUserReady);
-        };
-        el && el.addEventListener("userReady", onUserReady);
-        if (el) {
-          obs = new MutationObserver(check);
-          obs.observe(el, { attributes: true, attributeFilter: ["value"] });
-        }
-        pollId = setInterval(check, pollMs);
-        toId = setTimeout(() => done(null), timeout);
-      });
-    }
-
-    async function cargarContextoUsuario(usernameSesion) {
-      const username = String(usernameSesion || "").trim();
-      if (!username) return null;
-      const res = await fetch(API_URL + "/usuarios/buscar?username=" + encodeURIComponent(username), {
-        headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-      });
-      if (!res.ok) throw new Error("No se pudo cargar el usuario.");
-      const data = await res.json();
-      const role = data?.rolName || data?.rol?.nombre || "";
-      document.getElementById("role-info").setAttribute("value", role);
-      return { username, role };
+    async function cargarContextoUsuario() {
+      const data=await ClubPadelApi.booking("contexto");
+      return {username:data.username,role:data.isTrainer===true ? "entrenador" : ""};
     }
 
     function showLoading(show) {
@@ -220,11 +187,7 @@
     }
 
     async function cargarClases() {
-      const res = await fetch(API_URL + "/clases?entrenador=" + encodeURIComponent(state.username), {
-        headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-      });
-      if (!res.ok) throw new Error("No se pudieron cargar las clases.");
-      const data = await res.json();
+      const data = await ClubPadelApi.classes("pagos");
       state.groups = normalizarClases(data);
       state.pageByPlayer.clear();
       rellenarFiltroJugadores();
@@ -339,15 +302,10 @@
     }
 
     async function cambiarPago({ action, metodo, claseId, jugadorId }) {
-      const suffix = action === "pagado"
-        ? `/pagado?modalidad=${encodeURIComponent(metodo)}`
-        : "/pendiente";
-      const res = await fetch(`${API_URL}/clases/${encodeURIComponent(claseId)}/jugadores/${encodeURIComponent(jugadorId)}${suffix}`, {
-        method: "PUT",
-        headers: { Authorization: AUTH_HEADER, "Content-Type": "application/json" },
-      });
-      if (!res.ok) throw new Error("No se pudo actualizar el pago.");
-      actualizarEstadoLocal(claseId, jugadorId, action === "pagado" ? "PAGADO" : "PENDIENTE");
+      if(!['pagado','pendiente'].includes(action))throw new Error("Acción inválida.");
+      await ClubPadelApi.classes(action==="pagado"?"pagar":"pendiente",
+        {id:claseId,jugador_id:jugadorId,modalidad:metodo});
+      actualizarEstadoLocal(claseId,jugadorId,action==="pagado"?metodo:"PENDIENTE");
       render();
     }
 
@@ -396,8 +354,7 @@
       bindEvents();
       showLoading(true);
       try {
-        const username = await waitForUserInfo();
-        const ctx = await cargarContextoUsuario(username);
+        const ctx = await cargarContextoUsuario();
         state.username = ctx?.username || "";
         state.role = String(ctx?.role || "").trim().toLowerCase();
 
@@ -418,3 +375,4 @@
   </script>
 </body>
 </html>
+

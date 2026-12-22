@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Club Pádel Plugin
  * Description: Pasarela segura entre WordPress y la API del Club Pádel Andújar.
- * Version: 0.6.0
+ * Version: 0.7.0
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
@@ -13,6 +13,7 @@ final class Club_Padel_Plugin {
         add_action('rest_api_init', array(__CLASS__, 'global_routes'));
         add_action('rest_api_init', array(__CLASS__, 'admin_routes'));
         add_action('rest_api_init', array(__CLASS__, 'booking_routes'));
+        add_action('rest_api_init', array(__CLASS__, 'class_routes'));
         add_action('wp_enqueue_scripts', array(__CLASS__, 'global_client'));
         add_action('wp_ajax_cp_api_session', array(__CLASS__, 'global_session'));
         add_action('wp_ajax_nopriv_cp_api_session', array(__CLASS__, 'global_session'));
@@ -187,13 +188,13 @@ final class Club_Padel_Plugin {
 
     public static function global_client() {
         // This is static, cache-safe configuration. The user-specific nonce is retrieved only when a protected action is invoked.
-        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.6.0', false);
+        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.7.0', false);
         $routes = array();
         foreach (array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas','mis-reservas','buscar-reserva','informe-fechas') as $route) {
             $routes[$route] = rest_url(self::GLOBAL_NS.'/'.$route);
         }
         wp_add_inline_script('cp-global-api','window.clubPadelApiConfig = '.wp_json_encode(array(
-            'routes'=>$routes,'session'=>admin_url('admin-ajax.php'),'management'=>rest_url(self::GLOBAL_NS.'/gestion'),'booking'=>rest_url(self::GLOBAL_NS.'/booking')
+            'routes'=>$routes,'session'=>admin_url('admin-ajax.php'),'management'=>rest_url(self::GLOBAL_NS.'/gestion'),'booking'=>rest_url(self::GLOBAL_NS.'/booking'),'classes'=>rest_url(self::GLOBAL_NS.'/classes')
         ), JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT).';','before');
     }
 
@@ -410,7 +411,7 @@ final class Club_Padel_Plugin {
         if(is_wp_error($actor)){
             if($actor->get_error_code()!=='cp_api_user_missing')return $actor;
             return array('username'=>$wp->user_login,'userId'=>null,'rolName'=>'deportista',
-                'canManageReservations'=>false,'canBulkReservations'=>false);
+                'canManageReservations'=>false,'canBulkReservations'=>false,'isTrainer'=>false);
         }
         if(!is_string($actor['username']??null)||strcasecmp($actor['username'],$wp->user_login)!==0)return self::admin_invalid(403);
         $roles=(array)($wp->roles??array());
@@ -418,7 +419,7 @@ final class Club_Padel_Plugin {
         $admin=in_array('administrator',$roles,true);
         $trainer=in_array('entrenador',$roles,true)&&strcasecmp(trim($sports),'entrenador')===0;
         return array('username'=>$actor['username'],'userId'=>self::id($actor['userId']??null)?:null,'rolName'=>$sports,
-            'canManageReservations'=>$admin,'canBulkReservations'=>$admin||$trainer);
+            'canManageReservations'=>$admin,'canBulkReservations'=>$admin||$trainer,'isTrainer'=>$trainer);
     }
 
     private static function booking_response($result){
@@ -616,6 +617,137 @@ final class Club_Padel_Plugin {
         $found=false;foreach($rows[$type] as $r)if(is_array($r)&&self::id($r['id']??null)===$paymentId){$found=true;break;}
         if(!$found)return self::admin_invalid(403);
         return self::booking_response(self::booking_write($path.'/'.$paymentId,'DELETE'));
+    }
+
+    private static function class_specs(){
+        return array('lista'=>'GET','usuarios'=>'GET','crear'=>'POST','apuntar'=>'PUT','baja'=>'DELETE',
+            'cancelar'=>'DELETE','pagos'=>'GET','pagar'=>'PUT','pendiente'=>'PUT');
+    }
+
+    public static function class_routes(){
+        foreach(self::class_specs() as $op=>$verb){
+            register_rest_route(self::GLOBAL_NS,'/classes/'.$op,array('methods'=>$verb,
+                'permission_callback'=>array(__CLASS__,'global_member_allowed'),
+                'callback'=>function($request)use($op){return self::class_dispatch($op,$request);}));
+        }
+    }
+
+    private static function class_start($date,$time){
+        if(!is_string($date)||!is_string($time)||!preg_match('~^\d{4}-\d{2}-\d{2}$~D',$date)||
+            !preg_match('~^\d{2}:\d{2}(:\d{2})?$~D',$time))return false;
+        $short=substr($time,0,5);
+        $d=DateTimeImmutable::createFromFormat('!Y-m-d H:i',$date.' '.$short,new DateTimeZone('Europe/Madrid'));
+        return $d&&$d->format('Y-m-d H:i')===$date.' '.$short?$d:false;
+    }
+
+    private static function class_manage($actor,$row){
+        return $actor['canManageReservations']||($actor['isTrainer']&&is_string($row['entrenadorUsername']??null)&&
+            strcasecmp($row['entrenadorUsername'],$actor['username'])===0);
+    }
+
+    private static function class_member($row,$userId){
+        if(!$userId||!is_array($row['jugadores']??null))return false;
+        foreach($row['jugadores'] as $j){
+            if(is_array($j)&&self::id($j['jugadorId']??$j['id']??null)===$userId)return true;
+        }
+        return false;
+    }
+
+    private static function class_projection($row,$actor,$payments=false){
+        if(!is_array($row)||self::id($row['id']??null)===false||!is_array($row['jugadores']??null))return self::error();
+        $out=array('id'=>self::id($row['id']),'fecha'=>self::clean_name($row['fecha']??null),'horaInicio'=>self::clean_name($row['horaInicio']??null),
+            'entrenadorUsername'=>self::clean_name($row['entrenadorUsername']??null),'jugadores'=>array());
+        $manages=self::class_manage($actor,$row);
+        if($payments&&!$manages)return self::admin_invalid(403);
+        foreach($row['jugadores'] as $j){
+            if(!is_array($j))return self::error();
+            $id=self::id($j['jugadorId']??$j['id']??null);
+            if($id===false)return self::error();
+            $one=array('username'=>self::clean_name($j['username']??null));
+            if($manages||$id===$actor['userId'])$one['jugadorId']=$id;
+            if($payments)$one['pagoEstado']=self::clean_name($j['pagoEstado']??null);
+            $out['jugadores'][]=$one;
+        }
+        return $out;
+    }
+
+    public static function class_dispatch($op,$request){
+        $verb=self::class_specs()[$op]??null;
+        if(!$verb||$request->get_method()!==$verb)return self::admin_invalid(405);
+        $actor=self::booking_actor();if(is_wp_error($actor))return $actor;
+        $admin=$actor['canManageReservations'];$trainer=$actor['isTrainer'];
+        $now=new DateTimeImmutable('now',new DateTimeZone('Europe/Madrid'));
+        if($op==='usuarios'){
+            if(!$admin&&!$trainer)return self::admin_invalid(403);
+            $rows=self::get('/usuarios');if(is_wp_error($rows))return $rows;
+            $out=array();foreach($rows as $u){
+                if(is_array($u)&&self::id($u['userId']??null)!==false&&is_string($u['username']??null))
+                    $out[]=array('userId'=>self::id($u['userId']),'username'=>$u['username']);
+            }
+            return self::booking_response($out);
+        }
+        if($op==='lista'||$op==='pagos'){
+            if($op==='pagos'&&!$trainer)return self::admin_invalid(403);
+            $rows=self::get($op==='pagos'?'/clases?entrenador='.rawurlencode($actor['username']):'/clases');
+            if(is_wp_error($rows))return $rows;$out=array();
+            foreach($rows as $row){
+                if(!is_array($row))return self::error();
+                $start=self::class_start($row['fecha']??null,$row['horaInicio']??null);
+                if(!$start)return self::error();
+                $ownTrainer=is_string($row['entrenadorUsername']??null)&&strcasecmp($row['entrenadorUsername'],$actor['username'])===0;
+                if($op==='pagos'&&!$ownTrainer)return self::admin_invalid(403);
+                if($op==='lista'&&$start<$now){
+                    if($trainer&&!$admin&&!$ownTrainer)continue;
+                    if(!$trainer&&!self::class_member($row,$actor['userId']))continue;
+                    if($admin&&!$ownTrainer&&!self::class_member($row,$actor['userId']))continue;
+                }
+                $one=self::class_projection($row,$actor,$op==='pagos');if(is_wp_error($one))return $one;
+                $out[]=$one;
+            }
+            return self::booking_response($out);
+        }
+        if($op==='crear'){
+            if(!$trainer||!$actor['userId'])return self::admin_invalid(403);
+            $body=$request->get_json_params();
+            if(!is_array($body)||array_diff(array_keys($body),array('fecha','horaInicio','entrenadorId')))return self::admin_invalid();
+            if(array_key_exists('entrenadorId',$body)&&self::id($body['entrenadorId'])!==$actor['userId'])return self::admin_invalid(403);
+            $start=self::class_start($body['fecha']??null,$body['horaInicio']??null);
+            if(!$start||$start<=$now||!in_array($start->format('i'),array('00','30'),true)||$start->format('H:i')<'09:00'||$start->format('H:i')>'22:00')return self::admin_invalid();
+            return self::booking_response(self::booking_write('/clases','POST',array('fecha'=>$start->format('Y-m-d'),
+                'horaInicio'=>$start->format('H:i'),'entrenadorId'=>$actor['userId'])));
+        }
+        $id=self::id($request->get_param('id'));if($id===false)return self::admin_invalid();
+        $path='/clases/'.$id;$row=self::get($path,true);if(is_wp_error($row))return $row;
+        if(self::id($row['id']??null)!==$id||!is_array($row['jugadores']??null))return self::error();
+        $start=self::class_start($row['fecha']??null,$row['horaInicio']??null);if(!$start)return self::error();
+        $manages=self::class_manage($actor,$row);
+        if($op==='cancelar'){
+            if(!$manages||$start<=$now)return self::admin_invalid(403);
+            return self::booking_response(self::booking_write($path,'DELETE'));
+        }
+        $player=self::id($request->get_param('jugador_id'));if($player===false)return self::admin_invalid();
+        if($op==='pagar'||$op==='pendiente'){
+            // The payment screen is restricted to the trainer of the class, including past classes.
+            if(!$trainer||strcasecmp(self::clean_name($row['entrenadorUsername']??null),$actor['username'])!==0||
+                !self::class_member($row,$player))return self::admin_invalid(403);
+            $suffix='/jugadores/'.$player.'/pendiente';
+            if($op==='pagar'){
+                $method=$request->get_param('modalidad');
+                if(!in_array($method,array('CONTADO','TARJETA'),true))return self::admin_invalid();
+                $suffix='/jugadores/'.$player.'/pagado?modalidad='.rawurlencode($method);
+            }
+            return self::booking_response(self::booking_write($path.$suffix,'PUT'));
+        }
+        if($start<=$now)return self::admin_invalid(412);
+        if(!$manages&&(!$actor['userId']||$player!==$actor['userId']))return self::admin_invalid(403);
+        $enrolled=self::class_member($row,$player);
+        if($op==='apuntar'){
+            if($enrolled||count($row['jugadores'])>=4)return self::admin_invalid(409);
+        }elseif($op==='baja'){
+            if(!$enrolled)return self::admin_invalid(403);
+            if(!$manages&&$start->getTimestamp()-$now->getTimestamp()<18*3600)return self::admin_invalid(412);
+        }else return self::admin_invalid(405);
+        return self::booking_response(self::booking_write($path.'/jugadores/'.$player,$verb));
     }
 
     private static function club_text($value,$limit=200,$required=true) {
