@@ -1,12 +1,12 @@
 <?php
 /**
- * Plugin Name: Club Pádel - Piloto resultados
- * Description: Consulta aislada de resultados con la sesión de WordPress y JWT solo en el servidor.
- * Version: 0.4.0
+ * Plugin Name: Club Pádel Plugin
+ * Description: Pasarela segura entre WordPress y la API del Club Pádel Andújar.
+ * Version: 0.4.1
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
-final class Club_Padel_Resultados_Pilot {
+final class Club_Padel_Plugin {
     const NS = 'club-padel-pilot/v1';
     const GLOBAL_NS = 'club-padel/v1';
     const SHORTCODE = 'club_padel_resultados_pilot';
@@ -241,7 +241,7 @@ final class Club_Padel_Resultados_Pilot {
 
     public static function global_client() {
         // This is static, cache-safe configuration. The user-specific nonce is retrieved only when a protected action is invoked.
-        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.4.0', false);
+        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.4.1', false);
         $routes = array();
         foreach (array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas','mis-reservas','buscar-reserva','informe-fechas') as $route) {
             $routes[$route] = rest_url(self::GLOBAL_NS.'/'.$route);
@@ -535,7 +535,16 @@ final class Club_Padel_Resultados_Pilot {
             'resultados' => rest_url(self::NS . '/resultados'),
             'nonce' => wp_create_nonce('wp_rest')
         ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';', 'before');
-        return file_get_contents(__DIR__ . '/resultados.html');
+        $admin_status = self::api_admin_allowed() ? 'Administrador de la API verificado.' : 'La sesión actual no acredita el rol administrador de la API.';
+        return '<p id="cp-api-admin-status" role="status">' . $admin_status . '</p>' . file_get_contents(__DIR__ . '/resultados.html');
     }
 }
-Club_Padel_Resultados_Pilot::boot();
+// During the slug migration the replacement can be activated before the
+// legacy plugin is deactivated. Exactly one plugin registers the hooks.
+$cp_legacy_plugin = 'club-padel-resultados/club-padel-resultados.php';
+$cp_legacy_active = in_array($cp_legacy_plugin, (array) get_option('active_plugins', array()), true)
+    || (is_multisite() && isset(get_site_option('active_sitewide_plugins', array())[$cp_legacy_plugin]));
+if (!$cp_legacy_active && !class_exists('Club_Padel_Resultados_Pilot', false)) {
+    Club_Padel_Plugin::boot();
+}
+unset($cp_legacy_plugin, $cp_legacy_active);
