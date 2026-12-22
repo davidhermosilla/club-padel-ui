@@ -68,7 +68,6 @@
 </div>
 
 <script>
-var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
 $(document).ready(function(){
     // Inicializar DataTable con paginado y buscador en español
     var tablaUsuarios = $('#tabla-usuarios').DataTable({
@@ -93,12 +92,11 @@ $(document).ready(function(){
         var nombreUsuario = $('#nombreUsuario').val();
         var rolId = $('#rolId').val();
 
-        $.ajax({
-            url: api_url+'/usuarios',
+        ClubPadelApi.manageAjax($,{
+            url: '/usuarios',
             type: 'POST',
             headers: {
                 'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
             },
             contentType: 'application/json',
             data: JSON.stringify({ "username": nombreUsuario, "rolId": rolId }),
@@ -120,12 +118,11 @@ $(document).ready(function(){
         var nombreUsuario = $('#editNombreUsuario').val();
         var rolId = $('#editRolId').val();
 
-        $.ajax({
-            url: api_url+'/usuarios/' + usuarioId,
+        ClubPadelApi.manageAjax($,{
+            url: '/usuarios/' + usuarioId,
             type: 'PUT',
             headers: {
                 'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
             },
             contentType: 'application/json',
             data: JSON.stringify({ "username": nombreUsuario, "rolId": rolId }),
@@ -148,12 +145,11 @@ $(document).ready(function(){
 
     // Función para cargar los roles y poblar los combos box
     function cargarRoles() {
-        $.ajax({
-            url: api_url+'/roles',
+        ClubPadelApi.manageAjax($,{
+            url: '/roles',
             type: 'GET',
             headers: {
                 'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
             },
             dataType: 'json',
             success: function(data) {
@@ -171,13 +167,12 @@ $(document).ready(function(){
 
     // Función para cargar los usuarios y actualizar la tabla
     function cargarUsuarios() {
-        $.ajax({
-            url: api_url+'/usuarios',
+        ClubPadelApi.manageAjax($,{
+            url: '/usuarios',
             type: 'GET',
             dataType: 'json',
             headers: {
                 'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
             },
             success: function(data) {
                 tablaUsuarios.clear();
@@ -186,9 +181,9 @@ $(document).ready(function(){
                     var rol = usuario.rolId ? usuario.rolName : 'Sin rol';
                     tablaUsuarios.row.add([
                         usuario.userId,
-                        usuario.username,
-                        rol,
-                        `<button class="editar-usuario" data-id="${usuario.userId}" data-nombre="${usuario.username}" data-rol="${usuario.rolId}">Editar</button>` +
+                        ClubPadelApi.escapeHtml(usuario.username),
+                        ClubPadelApi.escapeHtml(rol),
+                        `<button class="editar-usuario" data-id="${usuario.userId}" data-nombre="${ClubPadelApi.escapeHtml(usuario.username)}" data-rol="${usuario.rolId}">Editar</button>` +
                         ` <button class="eliminar-usuario" data-id="${usuario.userId}">Eliminar</button>`
                     ]);
                 });
@@ -218,12 +213,11 @@ $(document).ready(function(){
     $('#tabla-usuarios').on('click', '.eliminar-usuario', function() {
         var usuarioId = $(this).data('id');
 
-        $.ajax({
-            url: api_url+'/usuarios/' + usuarioId,
+        ClubPadelApi.manageAjax($,{
+            url: '/usuarios/' + usuarioId,
             type: 'DELETE',
             headers: {
                 'Content-Type' : 'application/json',
-                'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
             },
             success: function(data) {
                 cargarUsuarios();
@@ -243,3 +237,4 @@ $(document).ready(function(){
 
 </body>
 </html>
+

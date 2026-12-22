@@ -344,8 +344,6 @@
     <script src="https://cdn.datatables.net/fixedcolumns/4.3.0/js/dataTables.fixedColumns.min.js"></script>
 
     <script>
-      const api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
-
       const meses = [
         { mes: "Enero", numero: "01" },
         { mes: "Febrero", numero: "02" },
@@ -699,13 +697,12 @@
       function cargarRoles() {
         showLoading();
 
-        $.ajax({
-          url: api_url + "/roles",
+        ClubPadelApi.manageAjax($,{
+          url: "/roles",
           type: "GET",
           contentType: "application/json",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           success: function (data) {
             const roleSelect = $("#role-select");
@@ -717,7 +714,7 @@
                 return;
               state.rolesList.push(rol.nombre);
               roleSelect.append(
-                `<option value="${rol.nombre}">${rol.nombre}</option>`,
+                `<option value="${ClubPadelApi.escapeHtml(rol.nombre)}">${ClubPadelApi.escapeHtml(rol.nombre)}</option>`,
               );
             });
 
@@ -739,13 +736,12 @@
           .map((role) => encodeURIComponent(role))
           .join(",");
 
-        $.ajax({
-          url: api_url + "/usuarios/buscar-por-roles?roles=" + rolesParam,
+        ClubPadelApi.manageAjax($,{
+          url: "/usuarios/buscar-por-roles?roles=" + rolesParam,
           type: "GET",
           contentType: "application/json",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           success: function (data) {
             state.cachedUsers = data;
@@ -785,13 +781,12 @@
         const diaPago = getCurrentDate();
         const detalle = `Pago de cuota mensual de ${cuotaMensual} euros por el usuario ${username}`;
 
-        $.ajax({
-          url: `${api_url}/usuarios/${userId}/cuotas`,
+        ClubPadelApi.manageAjax($,{
+          url: `/usuarios/${userId}/cuotas`,
           type: "PUT",
           contentType: "application/json",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           data: JSON.stringify({
             cantidad: cuotaMensual,
@@ -800,15 +795,9 @@
             fechaPago: diaPago,
             mesPagoCuota: mesanopago,
           }),
-          success: function (data) {
-            // Actualizar usuario en caché
-            const userIndex = state.cachedUsers.findIndex(
-              (u) => u.userId === userId,
-            );
-            if (userIndex !== -1) {
-              state.cachedUsers[userIndex].cuotas.push(data);
-              updateCell($td, state.cachedUsers[userIndex]);
-            }
+          success: function () {
+            // La API confirma la escritura; volver a leer el estado autorizado.
+            cargarUsuarios();
           },
           error: function (xhr, status, error) {
             console.error("Error al añadir la cuota de pago:", error);
@@ -831,13 +820,12 @@
         // Deshabilitar botón
         $button.prop("disabled", true).text("Eliminando...");
 
-        $.ajax({
-          url: `${api_url}/usuarios/${userId}/cuotas/${cuotaId}`,
+        ClubPadelApi.manageAjax($,{
+          url: `/usuarios/${userId}/cuotas/${cuotaId}`,
           type: "DELETE",
           contentType: "application/json",
           headers: {
             "Content-Type": "application/json",
-            Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
           },
           success: function () {
             // Actualizar usuario en caché
@@ -892,3 +880,4 @@
     </script>
   </body>
 </html>
+

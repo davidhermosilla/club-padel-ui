@@ -33,3 +33,7 @@ node tests/global-client.cjs
 ```
 
 Las pruebas PHP simulan WordPress y la API: autenticación, reutilización y renovación de tokens, proyección de campos, identidad, permisos de gestión y mutaciones ficticias. El workflow valida estos contratos y despliega únicamente los dos archivos de ejecución cuando cambian.
+
+## Gestión del club (v0.5.0)
+
+Pistas, días extraordinarios, usuarios, roles y cuotas utilizan las operaciones de gestión nominales. Solo `administrator` de WordPress con cuenta sincronizada puede consultar o modificar esos datos; un gestor de liga no recibe esos permisos. La respuesta no incluye contraseñas ni emails de socios. El pago de cuotas valida importe vigente, mes no pagado y, al eliminar, la pertenencia del pago al usuario. Las operaciones de escritura no se repiten automáticamente. No se modifican las páginas WordPress.
