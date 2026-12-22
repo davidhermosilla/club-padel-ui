@@ -54,3 +54,7 @@ La política de autorización de v0.4.0–0.4.1 queda sustituida:
 - Los demás roles de WordPress no pueden ejecutar estas operaciones aunque el rol de la API sea administrador.
 
 Se mantiene la comprobación de identidad sincronizada por `user_login` contra la API. El rol deportivo de la API (p. ej. socio propietario o socio deportista) no se utiliza para autorizar la gestión de la web ni se modifica. Los permisos deportivos y la identidad de reservas seguirán correspondiendo al usuario real de la sesión, no a la cuenta técnica. No se toca ninguna cuenta, página ni credencial. Se mantienen los endpoints y las validaciones anteriores.
+
+## Automatización del despliegue
+
+A partir de la actualización del workflow, los cambios en los cuatro archivos de ejecución de `plugins/club-padel-plugin/` se validan y publican automáticamente en la carpeta activa de WordPress antes de los HTML/JS modificados. Los ZIP siguen siendo útiles como respaldo. Véase [guía de despliegue](../../docs/deploy-wordpress.md), que sustituye las instrucciones de despliegue manual de las fases anteriores.

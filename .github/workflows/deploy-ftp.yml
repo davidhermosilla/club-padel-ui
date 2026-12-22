@@ -1,38 +1,117 @@
-# .github/workflows/deploy-ftp.yml
-name: Deploy static HTML via FTP
+name: Deploy WordPress components via FTPS
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
     paths:
       - 'public/**'
-      - 'js/**'                 # 👈 también dispara si cambias JS
+      - 'js/**'
+      - 'plugins/club-padel-plugin/**'
+      - 'functions.php'
+      - 'wp-config.php'
+      - 'scripts/deploy/**'
+      - '.github/workflows/deploy-ftp.yml'
   workflow_dispatch:
+    inputs:
+      target:
+        description: Componente que se quiere desplegar
+        type: choice
+        options: [frontend, plugin, functions, config]
+        default: frontend
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: hostinger      # 👈 usa los environment secrets de "hostinger"
+    environment: hostinger
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: FTP Deploy (HTML)
+      - name: Validate and prepare changed components
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+          TARGET: ${{ inputs.target || 'frontend' }}
+        run: |
+          set -euo pipefail
+          python3 scripts/deploy/test_prepare.py
+          python3 scripts/deploy/prepare.py --event "$EVENT" --base "$BASE_SHA" --head "$HEAD_SHA" --target "$TARGET" --output "$GITHUB_OUTPUT"
+          php -l functions.php
+          php -l wp-config.php
+          php -l plugins/club-padel-plugin/club-padel-plugin.php
+          php plugins/club-padel-plugin/tests/contract.php
+          php plugins/club-padel-plugin/tests/global-contract.php
+          node plugins/club-padel-plugin/tests/global-client.cjs
+          if [ -f .deploy-staging/config/wp-config-managed.php ]; then
+            php -l .deploy-staging/config/wp-config-managed.php
+          fi
+
+      # This generated fragment is deliberately NOT the real production wp-config.php.
+      - name: FTPS Deploy (managed config)
+        if: steps.plan.outputs.config == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.6
         with:
           server: ${{ secrets.FTP_SERVER }}
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
-          protocol: ftp         # 👈 prueba FTPS; si tu hosting solo admite FTP, cambia a ftp
+          protocol: ftps
+          local-dir: .deploy-staging/config/
+          server-dir: /domains/clubpadelandujar.com/public_html/
+          state-name: .club-padel-config-sync.json
+          dangerous-clean-slate: false
+
+      - name: FTPS Deploy (plugin)
+        if: steps.plan.outputs.plugin == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.6
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: .deploy-staging/plugin/
+          server-dir: /domains/clubpadelandujar.com/public_html/wp-content/plugins/club-padel-plugin/
+          state-name: .club-padel-plugin-sync.json
+          dangerous-clean-slate: false
+
+      - name: FTPS Deploy (functions.php)
+        if: steps.plan.outputs.functions == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.6
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: .deploy-staging/functions/
+          server-dir: /domains/clubpadelandujar.com/public_html/wp-content/themes/inspiro/
+          state-name: .club-padel-functions-sync.json
+          dangerous-clean-slate: false
+
+      - name: FTP Deploy (HTML)
+        if: steps.plan.outputs.html == 'true'
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.6
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
           local-dir: public/
           server-dir: /domains/clubpadelandujar.com/public_html/wp-content/themes/inspiro/
           exclude: |
             **/.git*
             **/.github/**
+            **/functions.php
+            **/wp-config.php
 
       - name: FTP Deploy (JS)
+        if: steps.plan.outputs.js == 'true'
         uses: SamKirkland/FTP-Deploy-Action@v4.3.6
         with:
           server: ${{ secrets.FTP_SERVER }}
