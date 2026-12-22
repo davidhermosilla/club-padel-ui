@@ -63,11 +63,21 @@
     const roots={'/ligas':['ligas-listar','liga-crear','liga-editar','liga-eliminar'],
       '/divisiones':['divisiones-listar','division-crear','division-editar','division-eliminar'],
       '/jugadores':['jugadores-listar','jugador-crear','jugador-editar','jugador-eliminar'],
-      '/parejas':['parejas-listar','pareja-crear','pareja-editar','pareja-eliminar']};
+      '/parejas':['parejas-listar','pareja-crear','pareja-editar','pareja-eliminar'],
+      '/pistas':['pistas-listar','pista-crear','pista-editar','pista-eliminar'],
+      '/dias-extraordinarios':['dias-listar','dia-crear','dia-editar','dia-eliminar'],
+      '/usuarios':['usuarios-listar','usuario-crear','usuario-editar','usuario-eliminar'],
+      '/roles':['roles-listar','rol-crear',null,'rol-eliminar']};
     if(Object.prototype.hasOwnProperty.call(roots,p)) {
       if(verb==='GET')op=roots[p][0];else if(verb==='POST')op=roots[p][1];
-    } else if((m=p.match(/^\/(ligas|divisiones|jugadores|parejas)\/(\d+)$/))) {
+    } else if((m=p.match(/^\/(ligas|divisiones|jugadores|parejas|pistas|dias-extraordinarios|usuarios|roles)\/(\d+)$/))) {
       const root=roots['/'+m[1]];params.id=m[2];if(verb==='PUT')op=root[2];else if(verb==='DELETE')op=root[3];
+    } else if(p==='/usuarios/buscar-por-roles'&&verb==='GET'&&u.searchParams.get('roles')){
+      op='cuotas-listar';params.roles=u.searchParams.get('roles');
+    } else if((m=p.match(/^\/usuarios\/(\d+)\/cuotas$/))&&verb==='PUT'){
+      op='cuota-pagar';params.user_id=m[1];
+    } else if((m=p.match(/^\/usuarios\/(\d+)\/cuotas\/(\d+)$/))&&verb==='DELETE'){
+      op='cuota-eliminar';params.user_id=m[1];params.cuota_id=m[2];
     } else if(p==='/clasificaciones'&&verb==='GET'&&id.test(u.searchParams.get('ligaId')||'')) {
       op='clasificacion-listar';params.liga_id=u.searchParams.get('ligaId');
     } else if((m=p.match(/^\/clasificaciones\/(\d+)$/))&&verb==='PUT') {

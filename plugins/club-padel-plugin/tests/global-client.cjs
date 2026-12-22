@@ -28,6 +28,10 @@ await api.manageAjax(jq,{url:'/parejas/7',type:'PUT',data:JSON.stringify({divisi
 await api.manageAjax(jq,{url:'/clasificaciones?ligaId=15'});assert.ok(calls[calls.length-1].url.endsWith('clasificacion-listar?liga_id=15'));
 await api.manageAjax(jq,{url:'/ligas/1/parejas/2',type:'DELETE'});assert.ok(calls[calls.length-1].url.endsWith('liga-pareja-eliminar?liga_id=1&pareja_id=2'));
 n=calls.length;await assert.rejects(api.manageAjax(jq,{url:'/resultados/20',type:'DELETE'}),e=>e.status===401);assert.equal(calls.length,n+1,'No automatic replay of DELETE');
+await api.manageAjax(jq,{url:'/pistas/5',type:'PUT',data:{nombre:'Pista 5',ubicacion:'INTERNA',orden:5}});assert.ok(calls[calls.length-1].url.endsWith('pista-editar?id=5'));
+await api.manageAjax(jq,{url:'/usuarios/buscar-por-roles?roles=socio%20propietario'});assert.ok(calls[calls.length-1].url.endsWith('cuotas-listar?roles=socio+propietario'));
+await api.manageAjax(jq,{url:'/usuarios/7/cuotas/21',type:'DELETE'});assert.ok(calls[calls.length-1].url.endsWith('cuota-eliminar?user_id=7&cuota_id=21'));
+await api.manageAjax(jq,{url:'/dias-extraordinarios',type:'GET'});assert.ok(calls[calls.length-1].url.endsWith('dias-listar'));
 n=calls.length;await assert.rejects(api.manageAjax(jq,{url:'/usuarios',type:'DELETE'}));await assert.rejects(api.manageAjax(jq,{url:'https://other.invalid/ligas',type:'GET'}));assert.equal(calls.length,n,'Unlisted or external routes never requested');
 assert.equal(api.escapeHtml('<x "a" \'b\'>'),'&lt;x &quot;a&quot; &#39;b&#39;&gt;');
 assert.ok(calls.every(x=>!Object.keys(x.opts.headers||{}).some(k=>k.toLowerCase()==='authorization')));

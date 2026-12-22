@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Club Pádel Plugin
  * Description: Pasarela segura entre WordPress y la API del Club Pádel Andújar.
- * Version: 0.4.3
+ * Version: 0.5.0
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
@@ -185,7 +185,7 @@ final class Club_Padel_Plugin {
 
     public static function global_client() {
         // This is static, cache-safe configuration. The user-specific nonce is retrieved only when a protected action is invoked.
-        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.4.3', false);
+        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.5.0', false);
         $routes = array();
         foreach (array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas','mis-reservas','buscar-reserva','informe-fechas') as $route) {
             $routes[$route] = rest_url(self::GLOBAL_NS.'/'.$route);
@@ -339,7 +339,25 @@ final class Club_Padel_Plugin {
             'pareja-eliminar'=>array('DELETE','/parejas',null,'id'),
             'clasificacion-editar'=>array('PUT','/clasificaciones','clasificacion','id'),
             'liga-pareja-eliminar'=>array('DELETE','/ligas',null,'liga_pareja'),
-            'resultado-eliminar'=>array('DELETE','/resultados',null,'id')
+            'resultado-eliminar'=>array('DELETE','/resultados',null,'id'),
+            'pistas-listar'=>array('GET','/pistas','pistas',null,'club'),
+            'pista-crear'=>array('POST','/pistas','pista',null,'club'),
+            'pista-editar'=>array('PUT','/pistas','pista','id','club'),
+            'pista-eliminar'=>array('DELETE','/pistas',null,'id','club'),
+            'dias-listar'=>array('GET','/dias-extraordinarios','dias',null,'club'),
+            'dia-crear'=>array('POST','/dias-extraordinarios','dia',null,'club'),
+            'dia-editar'=>array('PUT','/dias-extraordinarios','dia','id','club'),
+            'dia-eliminar'=>array('DELETE','/dias-extraordinarios',null,'id','club'),
+            'usuarios-listar'=>array('GET','/usuarios','usuarios',null,'club'),
+            'usuario-crear'=>array('POST','/usuarios','usuario',null,'club'),
+            'usuario-editar'=>array('PUT','/usuarios','usuario','id','club'),
+            'usuario-eliminar'=>array('DELETE','/usuarios',null,'id','club'),
+            'roles-listar'=>array('GET','/roles','roles',null,'club'),
+            'rol-crear'=>array('POST','/roles','rol',null,'club'),
+            'rol-eliminar'=>array('DELETE','/roles',null,'id','club'),
+            'cuotas-listar'=>array('GET','/usuarios/buscar-por-roles','cuotas-usuarios','roles','club'),
+            'cuota-pagar'=>array('PUT','/usuarios','cuota','user_cuota','club'),
+            'cuota-eliminar'=>array('DELETE','/usuarios',null,'user_cuota','club')
         );
     }
 
@@ -358,7 +376,131 @@ final class Club_Padel_Plugin {
         return new WP_Error('cp_admin_invalid','Operación de gestión no permitida o parámetros no válidos.',array('status'=>$status));
     }
 
+    private static function club_text($value,$limit=200,$required=true) {
+        if(!is_string($value)||strlen($value)>$limit||preg_match('/[\x00-\x1F\x7F]/',$value))return false;
+        $value=trim($value);
+        return $required&&$value===''?false:$value;
+    }
+
+    private static function club_nonnegative_int($value) {
+        if(!is_string($value)&&!is_int($value))return false;
+        return filter_var($value,FILTER_VALIDATE_INT,array('options'=>array('min_range'=>0,'max_range'=>2147483647)));
+    }
+
+    private static function club_amount($value) {
+        if(!is_numeric($value)||!is_finite((float)$value)||(float)$value<0||(float)$value>1000000)return false;
+        return round((float)$value,2);
+    }
+
+    private static function club_body($kind,$body) {
+        if(!is_array($body))return self::admin_invalid();
+        $out=array();
+        if($kind==='pista'){
+            $allowed=array('nombre','ubicacion','orden');
+            $nombre=self::club_text($body['nombre']??null);
+            $orden=self::club_nonnegative_int($body['orden']??null);
+            $ubicacion=$body['ubicacion']??null;
+            if($nombre===false||$orden===false||!in_array($ubicacion,array('INTERNA','EXTERNA'),true))return self::admin_invalid();
+            $out=array('nombre'=>$nombre,'ubicacion'=>$ubicacion,'orden'=>$orden);
+        }elseif($kind==='dia'){
+            $allowed=array('fecha','descripcion');
+            $fecha=self::date_arg($body['fecha']??null);
+            $descripcion=self::club_text($body['descripcion']??'',500,false);
+            if($fecha===false||$descripcion===false)return self::admin_invalid();
+            $out=array('fecha'=>$fecha,'descripcion'=>$descripcion);
+        }elseif($kind==='usuario'){
+            $allowed=array('username','rolId');
+            $username=self::club_text($body['username']??null,100);
+            $rolId=self::id($body['rolId']??null);
+            if($username===false||$rolId===false)return self::admin_invalid();
+            $out=array('username'=>$username,'rolId'=>$rolId);
+        }elseif($kind==='rol'){
+            $allowed=array('nombre','diasAntelacion','cuotaMensual');
+            $nombre=self::club_text($body['nombre']??null,100);
+            $dias=self::club_nonnegative_int($body['diasAntelacion']??null);
+            $cuota=self::club_nonnegative_int($body['cuotaMensual']??null);
+            if($nombre===false||$dias===false||$cuota===false||strpos($nombre,',')!==false)return self::admin_invalid();
+            $out=array('nombre'=>$nombre,'diasAntelacion'=>$dias,'cuotaMensual'=>$cuota);
+        }elseif($kind==='cuota'){
+            $allowed=array('cantidad','detalle','metodoPago','fechaPago','mesPagoCuota');
+            $cantidad=self::club_amount($body['cantidad']??null);
+            $detalle=self::club_text($body['detalle']??'',500,false);
+            $metodo=$body['metodoPago']??null;
+            $fecha=self::date_arg($body['fechaPago']??null);
+            $mes=$body['mesPagoCuota']??null;
+            if($cantidad===false||$detalle===false||$fecha===false||!in_array($metodo,array('CONTADO','TARJETA'),true)||
+                !is_string($mes)||!preg_match('~^(0[1-9]|1[0-2])/\d{4}$~D',$mes))return self::admin_invalid();
+            $out=array('cantidad'=>$cantidad,'detalle'=>$detalle,'metodoPago'=>$metodo,'fechaPago'=>$fecha,'mesPagoCuota'=>$mes);
+        }else return self::admin_invalid();
+        if(array_diff(array_keys($body),$allowed))return self::admin_invalid();
+        return $out;
+    }
+
+    private static function club_projection($kind,$rows) {
+        $out=array();
+        foreach($rows as $r){
+            if(!is_array($r))return self::error();
+            if($kind==='pistas') {
+                $d=array('id'=>self::id($r['id']??null)?:null,'nombre'=>self::clean_name($r['nombre']??null),
+                    'ubicacion'=>self::clean_name($r['ubicacion']??null),'orden'=>self::numeric($r['orden']??null));
+            }elseif($kind==='dias'){
+                $d=array('id'=>self::id($r['id']??null)?:null,'fecha'=>self::clean_name($r['fecha']??null),
+                    'descripcion'=>self::clean_name($r['descripcion']??null));
+            }elseif($kind==='roles'){
+                $d=array('id'=>self::id($r['id']??null)?:null,'nombre'=>self::clean_name($r['nombre']??null),
+                    'diasAntelacion'=>self::numeric($r['diasAntelacion']??null),'cuotaMensual'=>self::numeric($r['cuotaMensual']??null));
+            }elseif($kind==='usuarios'||$kind==='cuotas-usuarios'){
+                $d=array('userId'=>self::id($r['userId']??$r['id']??null)?:null,'username'=>self::clean_name($r['username']??null),
+                    'rolId'=>self::id($r['rolId']??null)?:null,'rolName'=>self::clean_name($r['rolName']??null),
+                    'cuotaMensual'=>self::numeric($r['cuotaMensual']??null));
+                if($kind==='cuotas-usuarios'){
+                    if(!is_array($r['cuotas']??null)||array_values($r['cuotas'])!==$r['cuotas'])return self::error();
+                    $d['cuotas']=array();
+                    foreach($r['cuotas'] as $c){
+                        if(!is_array($c)||self::id($c['id']??null)===false)return self::error();
+                        $d['cuotas'][]=array('id'=>self::id($c['id']),'metodoPago'=>self::clean_name($c['metodoPago']??null),
+                            'fechaPago'=>self::clean_name($c['fechaPago']??null),'mesPagoCuota'=>self::clean_name($c['mesPagoCuota']??null));
+                    }
+                }
+            }else return self::error();
+            $out[]=$d;
+        }
+        return $out;
+    }
+
+    private static function club_roles_path($value){
+        if(!is_string($value)||$value===''||strlen($value)>1000)return self::admin_invalid();
+        $roles=explode(',',$value);
+        if(count($roles)>50||count($roles)!==count(array_unique($roles)))return self::admin_invalid();
+        $existing=self::get('/roles');if(is_wp_error($existing))return $existing;
+        $valid=array();
+        foreach($existing as $r)if(is_array($r)&&is_string($r['nombre']??null))$valid[]=$r['nombre'];
+        foreach($roles as $role)if($role===''||!in_array($role,$valid,true))return self::admin_invalid();
+        return '/usuarios/buscar-por-roles?roles='.implode(',',array_map('rawurlencode',$roles));
+    }
+
+    // The upstream delete service accepts a user id and a payment id independently.
+    // Verify current ownership/fee/month before forwarding either mutation.
+    private static function club_quota_check($userId,$body=null,$cuotaId=null){
+        $user=self::get('/usuarios/'.$userId,true);
+        if(is_wp_error($user)||self::id($user['userId']??null)!==$userId||!is_string($user['rolName']??null)||
+            $user['rolName']===''||strpos($user['rolName'],',')!==false)return self::admin_invalid(403);
+        $list=self::get('/usuarios/buscar-por-roles?roles='.rawurlencode($user['rolName']));
+        if(is_wp_error($list))return $list;
+        $current=null;foreach($list as $r)if(is_array($r)&&self::id($r['userId']??null)===$userId){$current=$r;break;}
+        if(!is_array($current)||!is_array($current['cuotas']??null))return self::admin_invalid(403);
+        if($cuotaId!==null){
+            foreach($current['cuotas'] as $c)if(is_array($c)&&self::id($c['id']??null)===$cuotaId)return true;
+            return self::admin_invalid(403);
+        }
+        $amount=self::club_amount($current['cuotaMensual']??null);
+        if($amount===false||abs($amount-$body['cantidad'])>0.001)return self::admin_invalid(409);
+        foreach($current['cuotas'] as $c)if(is_array($c)&&($c['mesPagoCuota']??null)===$body['mesPagoCuota'])return self::admin_invalid(409);
+        return true;
+    }
+
     private static function admin_body($kind,$body) {
+        if(in_array($kind,array('pista','dia','usuario','rol','cuota'),true))return self::club_body($kind,$body);
         if(!is_array($body))return self::admin_invalid();
         $allowed=array();$out=array();
         if($kind==='nombre'||$kind==='liga'){
@@ -395,6 +537,7 @@ final class Club_Padel_Plugin {
     }
 
     private static function admin_projection($kind,$rows) {
+        if(in_array($kind,array('pistas','dias','roles','usuarios','cuotas-usuarios'),true))return self::club_projection($kind,$rows);
         $out=array();
         foreach($rows as $r){
             if(!is_array($r))return self::error();
@@ -447,7 +590,7 @@ final class Club_Padel_Plugin {
     public static function admin_dispatch($op,$request) {
         $specs=self::admin_specs();$spec=$specs[$op]??null;
         if(!$spec||$request->get_method()!==$spec[0])return self::admin_invalid(405);
-        if(!self::management_allowed('league'))return self::admin_invalid(403);
+        if(!self::management_allowed($spec[4]??'league'))return self::admin_invalid(403);
         $path=$spec[1];$key=$spec[3]??null;
         if($key==='id'||$key==='liga_id'){
             $id=self::id($request->get_param($key));if($id===false)return self::admin_invalid();
@@ -456,6 +599,15 @@ final class Club_Padel_Plugin {
             $liga=self::id($request->get_param('liga_id'));$pareja=self::id($request->get_param('pareja_id'));
             if($liga===false||$pareja===false)return self::admin_invalid();
             $path.='/'.$liga.'/parejas/'.$pareja;
+        } elseif($key==='roles'){
+            $path=self::club_roles_path($request->get_param('roles'));if(is_wp_error($path))return $path;
+        } elseif($key==='user_cuota'){
+            $userId=self::id($request->get_param('user_id'));if($userId===false)return self::admin_invalid();
+            $path.='/'.$userId.'/cuotas';
+            if($op==='cuota-eliminar'){
+                $cuotaId=self::id($request->get_param('cuota_id'));if($cuotaId===false)return self::admin_invalid();
+                $path.='/'.$cuotaId;
+            }
         }
         if($spec[0]==='GET'){
             $rows=self::get($path);if(is_wp_error($rows))return $rows;
@@ -463,6 +615,10 @@ final class Club_Padel_Plugin {
         } else {
             $body=null;
             if($spec[2]!==null){$body=self::admin_body($spec[2],$request->get_json_params());if(is_wp_error($body))return $body;}
+            if($key==='user_cuota'){
+                $checked=self::club_quota_check($userId,$body,$cuotaId??null);
+                if(is_wp_error($checked))return $checked;
+            }
             $result=self::admin_write($path,$spec[0],$body);
         }
         if(is_wp_error($result))return $result;

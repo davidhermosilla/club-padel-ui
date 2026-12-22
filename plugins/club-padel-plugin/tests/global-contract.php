@@ -172,7 +172,7 @@ check(count($queue)===0,'All phase 2 fixtures used');
 fwrite(STDOUT,"PASS $count combined assertions (including private read pages).\n");
 
 $routes=array();Club_Padel_Plugin::admin_routes();
-check(count($routes)===21,'21 exact administrative operations');
+check(count($routes)===39,'39 exact administrative operations');
 check($routes['/gestion/liga-eliminar']['methods']==='DELETE','Delete verb fixed');
 $loggedIn=false;$allowed=false;$n=count($requests);
 $v=Club_Padel_Plugin::admin_dispatch('liga-eliminar',new FakeRequest(array('id'=>1),'DELETE'));
@@ -201,3 +201,59 @@ $v=Club_Padel_Plugin::admin_dispatch('resultado-eliminar',new FakeRequest(array(
 check(is_wp_error($v)&&count($requests)===$n+2,'Mutation 401 is not replayed');
 check(count($queue)===0,'All admin fixtures used');
 fwrite(STDOUT,"PASS $count combined assertions (including separate WordPress management roles and mocked mutations).\n");
+$loggedIn=true;$wpRoles=array('gestor_liga');$n=count($requests);
+$v=Club_Padel_Plugin::admin_dispatch('pistas-listar',new FakeRequest());
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n,'League manager cannot administer courts');
+$v=Club_Padel_Plugin::admin_dispatch('cuotas-listar',new FakeRequest(array('roles'=>'socio propietario')));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n,'League manager cannot read financial dues');
+$wpRoles=array('administrator');
+$queue[]=response(200,array('accessToken'=>'access-fixture-five','refreshToken'=>'refresh-fixture-five'));
+$queue[]=actor('socio propietario');$queue[]=response(200,array(array('id'=>1,'nombre'=>'Pista 1','ubicacion'=>'EXTERNA','orden'=>0,'secret'=>'private')));
+$v=Club_Padel_Plugin::admin_dispatch('pistas-listar',new FakeRequest());
+check($v->data===array(array('id'=>1,'nombre'=>'Pista 1','ubicacion'=>'EXTERNA','orden'=>0)),'Court list projects displayed fields');
+$queue[]=actor('socio propietario');$n=count($requests);
+$v=Club_Padel_Plugin::admin_dispatch('pista-crear',new FakeRequest(array(),'POST',array('nombre'=>'Pista','ubicacion'=>'INVALID','orden'=>0)));
+check(is_wp_error($v)&&count($requests)===$n+1,'Invalid court location never mutates upstream');
+$queue[]=actor('socio propietario');$queue[]=response(201,array('id'=>10,'secret'=>'hidden'));
+$v=Club_Padel_Plugin::admin_dispatch('pista-crear',new FakeRequest(array(),'POST',array('nombre'=>'Pista','ubicacion'=>'INTERNA','orden'=>0)));
+check($v->data===array('ok'=>true)&&json_decode($requests[count($requests)-1][1]['body'],true)===array('nombre'=>'Pista','ubicacion'=>'INTERNA','orden'=>0),'Mock court mutation uses validated payload');
+$queue[]=actor();$n=count($requests);
+$v=Club_Padel_Plugin::admin_dispatch('dia-crear',new FakeRequest(array(),'POST',array('fecha'=>'31/02/2027','descripcion'=>'fixture')));
+check(is_wp_error($v)&&count($requests)===$n+1,'Invalid special day never writes');
+$queue[]=actor();$queue[]=response(200,array(array('userId'=>7,'username'=>'socio-fixture','rolId'=>2,'rolName'=>'socio propietario','cuotaMensual'=>30,'email'=>'hidden@example.invalid','password'=>'hidden')));
+$v=Club_Padel_Plugin::admin_dispatch('usuarios-listar',new FakeRequest());
+check(!isset($v->data[0]['email'])&&!isset($v->data[0]['password']),'User list filters credentials and email');
+$queue[]=actor();$n=count($requests);
+$v=Club_Padel_Plugin::admin_dispatch('usuario-crear',new FakeRequest(array(),'POST',array('username'=>'fixture','rolId'=>4,'password'=>'unexpected')));
+check(is_wp_error($v)&&count($requests)===$n+1,'Unexpected password field never forwarded');
+$queue[]=actor();$queue[]=response(200,array(array('id'=>2,'nombre'=>'socio propietario')));
+$queue[]=response(200,array(array('userId'=>7,'username'=>'socio-fixture','rolId'=>2,'rolName'=>'socio propietario','cuotaMensual'=>30,
+    'cuotas'=>array(array('id'=>21,'fechaPago'=>'22/12/2026','mesPagoCuota'=>'12/2026','metodoPago'=>'CONTADO','usuario'=>array('email'=>'hidden'))))));
+$v=Club_Padel_Plugin::admin_dispatch('cuotas-listar',new FakeRequest(array('roles'=>'socio propietario')));
+check(!is_wp_error($v)&&$v->data[0]['cuotas'][0]['id']===21&&!isset($v->data[0]['cuotas'][0]['usuario']),'Dues listing only displays authorized fields');
+check($requests[count($requests)-1][0]==='https://api.example.invalid/usuarios/buscar-por-roles?roles=socio%20propietario','Role query is encoded and fixed');
+function quota_fixture($paid=true){
+    return array('userId'=>7,'username'=>'socio-fixture','rolId'=>2,'rolName'=>'socio propietario','cuotaMensual'=>30,
+        'cuotas'=>$paid?array(array('id'=>21,'mesPagoCuota'=>'12/2026','fechaPago'=>'22/12/2026','metodoPago'=>'CONTADO')):array());
+}
+function queue_quota($paid=true){
+    global $queue;$queue[]=actor();$queue[]=response(200,quota_fixture($paid));$queue[]=response(200,array(quota_fixture($paid)));
+}
+queue_quota(true);$n=count($requests);
+$v=Club_Padel_Plugin::admin_dispatch('cuota-eliminar',new FakeRequest(array('user_id'=>7,'cuota_id'=>99),'DELETE'));
+check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+3,'Cross-user payment id denied before delete');
+queue_quota(true);$queue[]=response(204,array());
+$v=Club_Padel_Plugin::admin_dispatch('cuota-eliminar',new FakeRequest(array('user_id'=>7,'cuota_id'=>21),'DELETE'));
+check($v->data===array('ok'=>true)&&$requests[count($requests)-1][0]==='https://api.example.invalid/usuarios/7/cuotas/21','Mock delete verifies payment ownership');
+$pay=array('cantidad'=>30,'detalle'=>'fixture','metodoPago'=>'CONTADO','fechaPago'=>'22/12/2026','mesPagoCuota'=>'12/2026');
+queue_quota(true);$n=count($requests);
+$v=Club_Padel_Plugin::admin_dispatch('cuota-pagar',new FakeRequest(array('user_id'=>7),'PUT',$pay));
+check(is_wp_error($v)&&$v->data['status']===409&&count($requests)===$n+3,'Already paid month never writes');
+queue_quota(false);$n=count($requests);$bad=$pay;$bad['cantidad']=0;
+$v=Club_Padel_Plugin::admin_dispatch('cuota-pagar',new FakeRequest(array('user_id'=>7),'PUT',$bad));
+check(is_wp_error($v)&&$v->data['status']===409&&count($requests)===$n+3,'Browser cannot forge a different monthly fee');
+queue_quota(false);$queue[]=response(201,array('id'=>22));
+$v=Club_Padel_Plugin::admin_dispatch('cuota-pagar',new FakeRequest(array('user_id'=>7),'PUT',$pay));
+check($v->data===array('ok'=>true)&&$requests[count($requests)-1][0]==='https://api.example.invalid/usuarios/7/cuotas','Mock quota write uses checked account and amount');
+check(count($queue)===0,'All club administration fixtures used');
+fwrite(STDOUT,"PASS $count combined assertions (including court, users, roles and dues administration).\n");

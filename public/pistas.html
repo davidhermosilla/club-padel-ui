@@ -98,8 +98,6 @@
 </div>
 
 <script>
-var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
-
 $(document).ready(function(){
   // Alta
   $('#form-nueva-pista').submit(function(event) {
@@ -108,13 +106,12 @@ $(document).ready(function(){
     var ubicacion = $('#ubicacion').val();
     var orden = parseInt($('#orden').val(), 10);
 
-    $.ajax({
-      url: api_url + '/pistas',
+    ClubPadelApi.manageAjax($,{
+      url: '/pistas',
       type: 'POST',
       contentType: 'application/json',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
       },
       data: JSON.stringify({ nombre: nombre, ubicacion: ubicacion, orden: orden }),
       success: function(){ cargarPistas(); },
@@ -124,12 +121,11 @@ $(document).ready(function(){
 
   // Listado
   function cargarPistas() {
-    $.ajax({
-      url: api_url + '/pistas',
+    ClubPadelApi.manageAjax($,{
+      url: '/pistas',
       type: 'GET',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
       },
       dataType: 'json',
       success: function(data) {
@@ -148,13 +144,13 @@ $(document).ready(function(){
           $('#tabla-pistas tbody').append(`
             <tr class="has-text-align-center" data-align="center">
               <td>${pista.id}</td>
-              <td>${pista.nombre}</td>
-              <td>${pista.ubicacion}</td>
+              <td>${ClubPadelApi.escapeHtml(pista.nombre)}</td>
+              <td>${ClubPadelApi.escapeHtml(pista.ubicacion)}</td>
               <td>${(pista.orden ?? '')}</td>
               <td>
                 <button class="editar-pista" data-toggle="modal" data-target="#editModal"
-                        data-id="${pista.id}" data-nombre="${pista.nombre}"
-                        data-ubicacion="${pista.ubicacion}" data-orden="${pista.orden ?? ''}">Editar</button>
+                        data-id="${pista.id}" data-nombre="${ClubPadelApi.escapeHtml(pista.nombre)}"
+                        data-ubicacion="${ClubPadelApi.escapeHtml(pista.ubicacion)}" data-orden="${pista.orden ?? ''}">Editar</button>
                 <button class="eliminar-pista" data-id="${pista.id}">Eliminar</button>
               </td>
             </tr>
@@ -168,12 +164,11 @@ $(document).ready(function(){
   // Eliminar
   $('#tabla-pistas').on('click', '.eliminar-pista', function() {
     var pistaId = $(this).data('id');
-    $.ajax({
-      url: api_url + '/pistas/' + pistaId,
+    ClubPadelApi.manageAjax($,{
+      url: '/pistas/' + pistaId,
       type: 'DELETE',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
       },
       success: function(){ cargarPistas(); },
       error: function(xhr){ console.error('Error al eliminar la pista:', xhr); }
@@ -193,13 +188,12 @@ $(document).ready(function(){
     const location = $('#pistaLocation').val();
     const orden = parseInt($('#pistaOrden').val(), 10);
 
-    $.ajax({
-      url: api_url + '/pistas/' + pistaId,
+    ClubPadelApi.manageAjax($,{
+      url: '/pistas/' + pistaId,
       type: 'PUT',
       contentType: 'application/json',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz'
       },
       data: JSON.stringify({ nombre: name, ubicacion: location, orden: orden }),
       success: function(){ cargarPistas(); },
@@ -224,3 +218,4 @@ $(document).ready(function(){
 </script>
 </body>
 </html>
+

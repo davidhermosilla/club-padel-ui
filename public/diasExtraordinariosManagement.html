@@ -127,8 +127,6 @@
     </div>
 
     <script>
-      var api_url = "https://club-padel-api-12f28391bbbd.herokuapp.com";
-
       $(document).ready(function () {
         // DataTable en español
         var tablaDias = $("#tabla-dias").DataTable({
@@ -188,12 +186,11 @@
             return;
           }
 
-          $.ajax({
-            url: api_url + "/dias-extraordinarios",
+          ClubPadelApi.manageAjax($,{
+            url: "/dias-extraordinarios",
             type: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             contentType: "application/json",
             data: JSON.stringify({
@@ -241,12 +238,11 @@
             return;
           }
 
-          $.ajax({
-            url: api_url + "/dias-extraordinarios/" + diaId,
+          ClubPadelApi.manageAjax($,{
+            url: "/dias-extraordinarios/" + diaId,
             type: "PUT",
             headers: {
               "Content-Type": "application/json",
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             contentType: "application/json",
             data: JSON.stringify({
@@ -282,22 +278,20 @@
 
         // Cargar y pintar días extraordinarios
         function cargarDias() {
-          $.ajax({
-            url: api_url + "/dias-extraordinarios",
+          ClubPadelApi.manageAjax($,{
+            url: "/dias-extraordinarios",
             type: "GET",
             dataType: "json",
             headers: {
               "Content-Type": "application/json",
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             success: function (data) {
               tablaDias.clear();
               $.each(data, function (_, dia) {
                 tablaDias.row.add([
                   dia.id,
-                  dia.fecha,
-                  dia.descripcion,
-                  `<button class="editar-dia" data-id="${dia.id}" data-fecha="${dia.fecha}" data-descripcion="${dia.descripcion}">Editar</button>
+                  dia.fecha,                  ClubPadelApi.escapeHtml(dia.descripcion),
+                  `<button class="editar-dia" data-id="${dia.id}" data-fecha="${dia.fecha}" data-descripcion="${ClubPadelApi.escapeHtml(dia.descripcion)}">Editar</button>
              <button class="eliminar-dia" data-id="${dia.id}">Eliminar</button>`,
                 ]);
               });
@@ -334,12 +328,11 @@
           if (!confirm("¿Eliminar el día extraordinario con ID " + diaId + "?"))
             return;
 
-          $.ajax({
-            url: api_url + "/dias-extraordinarios/" + diaId,
+          ClubPadelApi.manageAjax($,{
+            url: "/dias-extraordinarios/" + diaId,
             type: "DELETE",
             headers: {
               "Content-Type": "application/json",
-              Authorization: "Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz",
             },
             success: function () {
               cargarDias();
@@ -366,3 +359,4 @@
     </script>
   </body>
 </html>
+
