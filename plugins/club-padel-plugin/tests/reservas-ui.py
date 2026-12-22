@@ -120,7 +120,7 @@ def test_mode(browser,mode,root,jquery):
         assert any(c[0]=="crear" and c[3]["username"]=="otro-fixture" for c in fixture.calls)
         page.locator("#payment-total").wait_for()
         page.wait_for_function("document.querySelector('#payment-total').textContent.includes('0')")
-        with page.expect_response(lambda res: res.url.endswith("/booking/pago-crear")):
+        with page.expect_response(lambda res: urlparse(res.url).path.endswith("/booking/pago-crear")):
             page.locator("#socio-propietario-contado-btn").click()
         assert any(c[0]=="pago-crear" and c[3]["metodoPago"]=="CONTADO" for c in fixture.calls)
     else:
