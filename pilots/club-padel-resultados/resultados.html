@@ -76,7 +76,19 @@
       .club-scope #tabla-resultados td{ display:table-cell; }
       .club-scope #tabla-resultados td.col-set{ display:table-cell; }
     }
-  </style>
+      .club-scope #tabla-resultados{width:100%;border-collapse:collapse}
+    .club-scope #tabla-resultados th,.club-scope #tabla-resultados td{padding:9px;border-bottom:1px solid var(--line);text-align:left}
+    .club-scope #tabla-resultados th{background:#f2f5f8}
+    .club-scope #tabla-resultados th button{border:0;background:transparent;color:inherit;font-weight:bold;cursor:pointer;text-align:left;padding:0}
+    .club-scope .cp-page-controls{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:10px 0}
+    .club-scope #tabla-resultados .cp-expand{display:block;width:100%;background:transparent;border:0;color:inherit;cursor:pointer;min-height:44px}
+    .club-scope #tabla-resultados td.control::after{pointer-events:none}
+    .club-scope #tabla-resultados td.control{position:relative}
+    .club-scope #tabla-resultados td.control::after{position:absolute}
+    .club-scope #tabla-resultados .child td{padding:0}
+    .club-scope #tabla-resultados tr.child td{display:table-cell}
+    @media(max-width:768px){.club-scope #tabla-resultados tr.child td{display:block}}
+</style>
 <div class="club-scope">
   <div class="club-wrap">
     <h2>RESULTADOS SUPER LIGA</h2>
@@ -95,20 +107,29 @@
         </div>
       </div>
 
+      <div class="cp-page-controls">
+        <label>Mostrar <select id="cp-results-size"><option>10</option><option>25</option><option>50</option><option>100</option></select></label>
+        <label>Buscar <input id="cp-results-search" type="search"></label>
+      </div>
       <table id="tabla-resultados" class="display" style="width:100%">
         <thead>
           <tr>
             <th class="control"></th>
-            <th>División</th>
-            <th>Pareja 1</th>
-            <th>Pareja 2</th>
-            <th>Set 1</th>
-            <th>Set 2</th>
-            <th>Set 3</th>
+            <th><button type="button" data-sort="0">División</button></th>
+            <th><button type="button" data-sort="1">Pareja 1</button></th>
+            <th><button type="button" data-sort="2">Pareja 2</button></th>
+            <th><button type="button" data-sort="3">Set 1</button></th>
+            <th><button type="button" data-sort="4">Set 2</button></th>
+            <th><button type="button" data-sort="5">Set 3</button></th>
           </tr>
         </thead>
         <tbody></tbody>
       </table>
+      <div class="cp-page-controls">
+        <button id="cp-results-prev" type="button">Anterior</button>
+        <span id="cp-results-page" aria-live="polite"></span>
+        <button id="cp-results-next" type="button">Siguiente</button>
+      </div>
     </section>
   </div>
 </div>
