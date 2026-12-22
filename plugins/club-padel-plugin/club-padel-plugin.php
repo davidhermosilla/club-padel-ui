@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Club Pádel Plugin
  * Description: Pasarela segura entre WordPress y la API del Club Pádel Andújar.
- * Version: 0.4.1
+ * Version: 0.4.2
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
@@ -223,7 +223,7 @@ final class Club_Padel_Plugin {
         // IDs verified on the existing WordPress private pages; fail closed if privacy changes.
         $id = $route==='buscar-reserva' ? 3732 : ($route==='informe-fechas' ? 2012 : 0);
         return $id && self::global_member_allowed() && get_post_type($id)==='page' &&
-            get_post_status($id)==='private' && current_user_can('read_post',$id) && self::api_admin_allowed();
+            get_post_status($id)==='private' && current_user_can('read_post',$id) && self::management_allowed('club');
     }
 
     private static function date_arg($value) {
@@ -241,7 +241,7 @@ final class Club_Padel_Plugin {
 
     public static function global_client() {
         // This is static, cache-safe configuration. The user-specific nonce is retrieved only when a protected action is invoked.
-        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.4.1', false);
+        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.4.2', false);
         $routes = array();
         foreach (array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas','mis-reservas','buscar-reserva','informe-fechas') as $route) {
             $routes[$route] = rest_url(self::GLOBAL_NS.'/'.$route);
@@ -357,14 +357,19 @@ final class Club_Padel_Plugin {
         return $response;
     }
 
-    // The API database, not the WordPress role, is authoritative for league administration.
-    private static function api_admin_allowed() {
-        if(!is_user_logged_in())return false;
-        $wp=wp_get_current_user();
-        if(empty($wp->user_login))return false;
-        $actor=self::get('/usuarios/buscar?username='.rawurlencode($wp->user_login),true);
-        if(is_wp_error($actor)||!is_string($actor['username']??null)||strcasecmp($actor['username'],$wp->user_login)!==0)return false;
-        return is_string($actor['rolName']??null) && strcasecmp(trim($actor['rolName']),'administrador')===0;
+    // WordPress roles authorize web management; the API role independently defines the member's sporting privileges.
+    private static function management_allowed($scope) {
+        if (!self::global_member_allowed() || !in_array($scope, array('league','club'), true)) return false;
+        $wp = wp_get_current_user();
+        if (empty($wp->user_login)) return false;
+        $roles = (array) ($wp->roles ?? array());
+        $approved = in_array('administrator', $roles, true)
+            || ($scope === 'league' && in_array('gestor_liga', $roles, true));
+        if (!$approved) return false;
+        // Preserve the synchronized identity requirement without promoting or inspecting the sporting role.
+        $actor = self::get('/usuarios/buscar?username=' . rawurlencode($wp->user_login), true);
+        return !is_wp_error($actor) && is_string($actor['username'] ?? null)
+            && strcasecmp($actor['username'], $wp->user_login) === 0;
     }
 
     // One fixed spec per named operation. The browser never supplies an upstream path or method.
@@ -398,7 +403,7 @@ final class Club_Padel_Plugin {
         foreach(self::admin_specs() as $op=>$spec) {
             register_rest_route(self::GLOBAL_NS,'/gestion/'.$op,array(
                 'methods'=>$spec[0],
-                // Run the API-role check in the dispatcher before any read or mutation.
+                // Run the WordPress role and synchronized identity check before any read or mutation.
                 'permission_callback'=>function(){return is_user_logged_in();},
                 'callback'=>function($request)use($op){return self::admin_dispatch($op,$request);}
             ));
@@ -498,7 +503,7 @@ final class Club_Padel_Plugin {
     public static function admin_dispatch($op,$request) {
         $specs=self::admin_specs();$spec=$specs[$op]??null;
         if(!$spec||$request->get_method()!==$spec[0])return self::admin_invalid(405);
-        if(!self::api_admin_allowed())return self::admin_invalid(403);
+        if(!self::management_allowed('league'))return self::admin_invalid(403);
         $path=$spec[1];$key=$spec[3]??null;
         if($key==='id'||$key==='liga_id'){
             $id=self::id($request->get_param($key));if($id===false)return self::admin_invalid();
@@ -535,7 +540,7 @@ final class Club_Padel_Plugin {
             'resultados' => rest_url(self::NS . '/resultados'),
             'nonce' => wp_create_nonce('wp_rest')
         ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';', 'before');
-        $admin_status = self::api_admin_allowed() ? 'Administrador de la API verificado.' : 'La sesión actual no acredita el rol administrador de la API.';
+        $admin_status = self::management_allowed('club') ? 'Administrador de WordPress verificado; cuenta vinculada en la API.' : 'La sesión actual no acredita permiso de administración del club.';
         return '<p id="cp-api-admin-status" role="status">' . $admin_status . '</p>' . file_get_contents(__DIR__ . '/resultados.html');
     }
 }
