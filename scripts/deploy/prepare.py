@@ -7,7 +7,7 @@ import shutil
 import subprocess
 
 PLUGIN_DIR = "plugins/club-padel-plugin"
-PLUGIN_FILES = ("club-padel-plugin.php", "club-api.js", "resultados.html", "resultados.js")
+PLUGIN_FILES = ("club-padel-plugin.php", "club-api.js")
 TARGETS = ("html", "js", "plugin", "functions", "config")
 CONFIG_FLAGS = {"WP_CACHE", "WP_DEBUG", "WP_DEBUG_LOG", "WP_DEBUG_DISPLAY",
                 "DISABLE_WP_CRON", "AUTOMATIC_UPDATER_DISABLED"}

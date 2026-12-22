@@ -2,55 +2,19 @@
 /**
  * Plugin Name: Club Pádel Plugin
  * Description: Pasarela segura entre WordPress y la API del Club Pádel Andújar.
- * Version: 0.4.2
+ * Version: 0.4.3
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
 final class Club_Padel_Plugin {
-    const NS = 'club-padel-pilot/v1';
     const GLOBAL_NS = 'club-padel/v1';
-    const SHORTCODE = 'club_padel_resultados_pilot';
 
     public static function boot() {
-        add_action('rest_api_init', array(__CLASS__, 'routes'));
-        add_action('template_redirect', array(__CLASS__, 'no_page_cache'));
-        add_shortcode(self::SHORTCODE, array(__CLASS__, 'shortcode'));
         add_action('rest_api_init', array(__CLASS__, 'global_routes'));
         add_action('rest_api_init', array(__CLASS__, 'admin_routes'));
         add_action('wp_enqueue_scripts', array(__CLASS__, 'global_client'));
         add_action('wp_ajax_cp_api_session', array(__CLASS__, 'global_session'));
         add_action('wp_ajax_nopriv_cp_api_session', array(__CLASS__, 'global_session'));
-    }
-
-    public static function no_page_cache() {
-        $post = get_queried_object();
-        if (is_singular() && $post instanceof WP_Post && has_shortcode($post->post_content, self::SHORTCODE)) {
-            if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
-            nocache_headers();
-        }
-    }
-
-    // For staging the default is administrators only. Set the capability to the approved member policy.
-    public static function allowed() {
-        $cap = defined('CP_RESULTS_WP_CAPABILITY') ? CP_RESULTS_WP_CAPABILITY : 'manage_options';
-        return is_user_logged_in() && !empty($cap) && current_user_can($cap);
-    }
-
-    public static function routes() {
-        foreach (array('ligas', 'divisiones', 'resultados') as $route) {
-            $args = array(
-                'methods' => WP_REST_Server::READABLE,
-                'permission_callback' => array(__CLASS__, 'allowed'),
-                'callback' => function ($request) use ($route) { return self::read($route, $request); }
-            );
-            if ($route === 'resultados') {
-                $args['args'] = array('liga_id' => array(
-                    'required' => true,
-                    'validate_callback' => function ($v) { return self::id($v) !== false; }
-                ));
-            }
-            register_rest_route(self::NS, '/' . $route, $args);
-        }
     }
 
     private static function error($code = 'cp_results_upstream', $status = 502) {
@@ -175,26 +139,6 @@ final class Club_Padel_Plugin {
         return $out;
     }
 
-    public static function read($route, $request) {
-        if (!self::allowed()) return self::error('cp_results_forbidden', 403);
-        if ($route === 'ligas' || $route === 'divisiones') {
-            $path = '/' . $route;
-        } elseif ($route === 'resultados') {
-            $id = self::id($request->get_param('liga_id'));
-            if ($id === false) return self::error('cp_results_invalid_league', 400);
-            $path = '/resultados/liga/' . $id;
-        } else {
-            return self::error('cp_results_invalid_route', 404);
-        }
-        $rows = self::get($path);
-        if (is_wp_error($rows)) return $rows;
-        $data = self::project($route, $rows);
-        if (is_wp_error($data)) return $data;
-        $response = rest_ensure_response($data);
-        $response->header('Cache-Control', 'private, no-store, max-age=0');
-        return $response;
-    }
-
     // Global gateway: named read operations only. No path, verb or identity supplied by the browser.
     public static function global_routes() {
         $public = array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas');
@@ -241,7 +185,7 @@ final class Club_Padel_Plugin {
 
     public static function global_client() {
         // This is static, cache-safe configuration. The user-specific nonce is retrieved only when a protected action is invoked.
-        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.4.2', false);
+        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.4.3', false);
         $routes = array();
         foreach (array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas','mis-reservas','buscar-reserva','informe-fechas') as $route) {
             $routes[$route] = rest_url(self::GLOBAL_NS.'/'.$route);
@@ -527,22 +471,7 @@ final class Club_Padel_Plugin {
         return $response;
     }
 
-    public static function shortcode() {
-        if (!self::allowed()) {
-            return '<p>Esta página de pruebas requiere una sesión de WordPress con permiso.</p>';
-        }
-        if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
-        // Self-contained table: no jQuery/DataTables dependency, no collisions with the theme.
-        wp_enqueue_script('cp-results-pilot', plugins_url('resultados.js', __FILE__), array(), '0.2.0', true);
-        wp_add_inline_script('cp-results-pilot', 'window.clubPadelResultsPilot = ' . wp_json_encode(array(
-            'ligas' => rest_url(self::NS . '/ligas'),
-            'divisiones' => rest_url(self::NS . '/divisiones'),
-            'resultados' => rest_url(self::NS . '/resultados'),
-            'nonce' => wp_create_nonce('wp_rest')
-        ), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';', 'before');
-        $admin_status = self::management_allowed('club') ? 'Administrador de WordPress verificado; cuenta vinculada en la API.' : 'La sesión actual no acredita permiso de administración del club.';
-        return '<p id="cp-api-admin-status" role="status">' . $admin_status . '</p>' . file_get_contents(__DIR__ . '/resultados.html');
-    }
+
 }
 // During the slug migration the replacement can be activated before the
 // legacy plugin is deactivated. Exactly one plugin registers the hooks.
