@@ -1,35 +1,27 @@
-# Piloto: resultados Super Liga vía WordPress
+# Pasarela global WordPress → Spring Boot (fase 1, v0.3.0)
 
-**Sin desplegar.** Es un plugin aislado para validar la alternativa 1, con una cuenta de servicio de la API. No modifica `public/resultadosSuperLigaApi.html`, `functions.php`, reservas, inscripciones ni la página de introducir resultados. El directorio `pilots/` no coincide con los patrones `public/**` y `js/**` del workflow FTP actual. No fusionar a main ni instalarlo en producción durante la prueba.
+El tema y los shortcodes `[incluir_html file="..."]` se conservan. Se amplía el plugin ya instalado en el piloto, de manera que `club-api.js` se cargue desde WordPress y las páginas HTML/JS del repositorio lo puedan reutilizar. El JWT de la API y su renovación siguen en el servidor con las constantes `CP_RESULTS_API_*` existentes. No se envían credenciales ni JWT de Spring al navegador.
 
-## Qué hace
+## Ficheros migrados en esta primera fase
 
-- El socio usa la cookie de WordPress (con nonce REST). El PHP comprueba una capacidad de WordPress; por defecto, únicamente administradores (`manage_options`).
-- WordPress hace `POST /auth/login` una vez por cuenta de servicio, conserva el access/refresh token en un transient **del servidor**, reutiliza el token entre consultas y, tras un 401, hace `POST /auth/refresh` y reintenta una sola vez. Si el refresh está rechazado, vuelve a iniciar sesión una vez. No se envían credenciales ni JWT al navegador.
-- Solo tres rutas GET del mismo origen, con destino fijo: `/ligas`, `/divisiones`, `/resultados?liga_id=...`. Se valida el ID y se exponen solo los campos que muestra el listado, no el objeto completo devuelto por la API.
-- Se conserva la tabla, liga actual, filtros, expansión de sets en móvil, tercer set opcional, búsqueda, ordenación y paginación. En el piloto 0.2 la tabla emplea JavaScript nativo, sin cargar jQuery/DataTables ni interferir con las otras páginas. Se diferencia un fallo de la API de un resultado vacío.
+- `public/resultadosSuperLigaApi.html`: ligas, divisiones y resultados.
+- `public/clasificacionSuperLigaApi.html`: clasificación por liga.
+- `public/puntos-jugadores.html`: puntos por jugador.
+- `public/parejas.html`: pareja, división y puntos.
+- `public/mis-reservas.html`: reservas **del usuario autenticado**; WordPress obtiene el usuario de la cookie, no acepta un nombre enviado desde JavaScript.
 
-## Cómo probarlo
+Las cuatro primeras son consultas públicas de información que ya aparece en esas páginas. Se devuelven únicamente los campos necesarios para mostrarlas. Mis Reservas requiere sesión WordPress y nonce REST, comprueba el usuario del resultado y elimina los datos que la tabla no necesita. El código común obtiene el nonce desde WordPress cuando hace falta, no lo conserva en HTML cacheado. La vista privada de la fase anterior sigue funcionando con su namespace original.
 
-1. Empaquetar únicamente los tres archivos de ejecución (`club-padel-resultados.php`, `resultados.html`, `resultados.js`) en una carpeta ZIP `club-padel-resultados` e instalar en un WordPress **de pruebas**. Alternativamente, copiar la carpeta al `wp-content/plugins` de pruebas. No subir los fixtures ni `tests/` como parte del plugin.
-2. En la configuración privada del WordPress de pruebas (`wp-config.php` fuera del repositorio o variables de entorno), definir:
+No existe un endpoint genérico de proxy. El servidor define operación, método, parámetros, permisos y campos permitidos. Las rutas que crean, modifican o borran datos quedan sin implementar en esta fase: necesitan autorización y comprobaciones de propiedad/rol específicas antes de habilitarlas.
 
-   ```php
-   define('CP_RESULTS_API_BASE', 'https://API-DE-PRUEBAS');
-   define('CP_RESULTS_API_USER', getenv('CP_RESULTS_API_USER') ?: '');
-   define('CP_RESULTS_API_PASSWORD', getenv('CP_RESULTS_API_PASSWORD') ?: '');
-   // Opcional, solo si corresponde a la política del club:
-   // define('CP_RESULTS_WP_CAPABILITY', 'read');
-   ```
+## Orden de instalación y despliegue (producción)
 
-   Usar una cuenta de servicio nueva, de solo lectura y con permisos mínimos **en Spring Boot**. Si la API todavía no tiene ese control por usuario/rol, no utilizar credenciales privilegiadas en producción; el piloto de WordPress limita las rutas, pero no modifica los permisos directos de la API. No reutilizar la credencial expuesta ni poner secretos en GitHub.
+1. Verificar la copia de seguridad. Instalar la versión 0.3 del ZIP sobre el plugin 0.2 del piloto (misma carpeta y nombre), manteniendo las constantes privadas existentes.
+2. Verificar que la página privada del piloto sigue cargando y que las nuevas consultas devuelven solo los campos de visualización. Confirmar que el listado original sigue funcionando mientras aún no se han desplegado los HTML.
+3. Probar los HTML de esta rama. **No mergear antes del paso 1**: el workflow actual publicará `public/**` y `js/**` automáticamente cuando lleguen a main. Si la pasarela no está instalada, fallarán las consultas nuevas.
+4. Si todo funciona, aprobar el merge de estas cinco páginas. No cambiar los shortcodes de WordPress. Comprobar usuario invitado para páginas públicas y socio autenticado/otro usuario para Mis Reservas.
+5. Extender por grupos a las restantes páginas y, tras retirar todas las referencias, revocar o rotar la credencial antigua en la API. No volver a introducir Basic Auth en JavaScript como mecanismo de rollback.
 
-3. Activar el plugin en WordPress de pruebas y crear una nueva página con el shortcode `[club_padel_resultados_pilot]`. Mantener la página actual sin cambios. Excluir esa URL de la caché compartida de LiteSpeed/CDN y las rutas `club-padel-pilot/v1` de la caché REST, si está activa. El plugin marca la página detectada por shortcode como no cacheable y las respuestas autorizadas como privadas, pero la caché externa debe respetarlo.
-4. Iniciar sesión con un administrador de pruebas y comprobar filtros, lista y sets. Para probar con socios, definir solo la capacidad que represente la política real del club y verificar usuario invitado, usuario sin permiso, sesión caducada y socio autorizado. Si los resultados deben ser accesibles a invitados, decidirlo explícitamente antes de habilitar una ruta pública de campos limitados.
-5. Revisar la pestaña Red: el navegador únicamente llama a WordPress, no a Heroku ni presenta el JWT de Spring. Probar sin tercer set y simular un fallo del backend.
+Pruebas reproducibles: `php tests/global-contract.php` (contrato PHP, HTTP y sesión simulados) y `node tests/global-client.cjs` (cliente JS simulado). Los HTML se han comprobado por sintaxis. Debe completarse la validación real de cada página antes de incorporarla a main.
 
-## Pruebas y vuelta atrás
-
-`tests/contract.php` es un test autocontenido PHP con sesión y transporte HTTP simulados, sin conexión a la API real: `php tests/contract.php`. El piloto tiene su propio shortcode; desactivar el plugin de staging elimina la ruta nueva, y la página original permanece intacta. No volver a introducir una credencial en el HTML como mecanismo de rollback.
-
-Aún hay que validar el flujo en el hosting real de pruebas y la política de socios. El piloto no revoca ni rota la credencial expuesta anteriormente.
+Nota: el código fuente del plugin se encuentra bajo `pilots/` y no se despliega por el workflow FTP actual. El ZIP de instalación contiene solo los archivos de ejecución, no los tests. La cuenta de servicio debe estar limitada a lectura en Spring Boot antes de ampliar su uso. No se han tocado los permisos de las páginas de WordPress.
