@@ -41,8 +41,7 @@
   </table>
 
   <script>
-    const API_BASE = 'https://club-padel-api-12f28391bbbd.herokuapp.com';
-    const AUTH_HEADER = { 'Authorization': 'Basic Y2x1YnBhZGVsdXNlcjpjbHVicGFkZWxwYXNz' };
+    const API_BASE = '';
 
     let divisionMap = {};
     let dataTable;
@@ -54,14 +53,13 @@
     }
 
     function cargarLigas() {
-      $.ajax({
+      ClubPadelApi.manageAjax($, {
         url: `${API_BASE}/ligas`,
-        headers: AUTH_HEADER,
         success: function(ligas) {
           const select = $('#filtro-liga');
           select.empty();
           ligas.forEach(l => {
-            const option = `<option value="${l.id}" ${l.current ? 'selected' : ''}>${l.nombre}</option>`;
+            const option = `<option value="${l.id}" ${l.current ? 'selected' : ''}>${ClubPadelApi.escapeHtml(l.nombre)}</option>`;
             select.append(option);
           });
 
@@ -72,25 +70,23 @@
     }
 
     function cargarDivisiones() {
-      $.ajax({
+      ClubPadelApi.manageAjax($, {
         url: `${API_BASE}/divisiones`,
-        headers: AUTH_HEADER,
         success: function(divisiones) {
           const select = $('#filtro-division');
           select.empty().append('<option value="">Todas</option>');
           divisiones.forEach(d => {
             divisionMap[d.id] = d.nombre;
             if (!mostrarDivisionEnCombo(d.nombre)) return;
-            select.append(`<option value="${d.id}">${d.nombre}</option>`);
+            select.append(`<option value="${d.id}">${ClubPadelApi.escapeHtml(d.nombre)}</option>`);
           });
         }
       });
     }
 
     function cargarResultados(ligaId) {
-      $.ajax({
+      ClubPadelApi.manageAjax($, {
         url: `${API_BASE}/resultados/liga/${ligaId}`,
-        headers: AUTH_HEADER,
         success: function(resultados) {
           resultadosTotales = resultados;
           renderizarResultados();
@@ -105,9 +101,9 @@
         : resultadosTotales;
 
       const datos = filtrados.map(r => [
-        divisionMap[r.division.id] || `División ${r.division.id}`,
-        `${r.pareja1.jugador1.nombre} / ${r.pareja1.jugador2.nombre}`,
-        `${r.pareja2.jugador1.nombre} / ${r.pareja2.jugador2.nombre}`,
+        ClubPadelApi.escapeHtml(divisionMap[r.division.id] || `División ${r.division.id}`),
+        ClubPadelApi.escapeHtml(`${r.pareja1.jugador1.nombre} / ${r.pareja1.jugador2.nombre}`),
+        ClubPadelApi.escapeHtml(`${r.pareja2.jugador1.nombre} / ${r.pareja2.jugador2.nombre}`),
         `${r.set1P1} - ${r.set1P2}`,
         `${r.set2P1} - ${r.set2P2}`,
         `${r.set3P1} - ${r.set3P2}`,
@@ -120,10 +116,9 @@
     function eliminarResultado(id) {
       if (!confirm("¿Estás seguro de que quieres eliminar este resultado?")) return;
 
-      $.ajax({
+      ClubPadelApi.manageAjax($, {
         url: `${API_BASE}/resultados/${id}`,
         type: 'DELETE',
-        headers: AUTH_HEADER,
         success: function() {
           resultadosTotales = resultadosTotales.filter(r => r.id !== id);
           renderizarResultados();
