@@ -25,3 +25,15 @@ No existe un endpoint genérico de proxy. El servidor define operación, método
 Pruebas reproducibles: `php tests/global-contract.php` (contrato PHP, HTTP y sesión simulados) y `node tests/global-client.cjs` (cliente JS simulado). Los HTML se han comprobado por sintaxis. Debe completarse la validación real de cada página antes de incorporarla a main.
 
 Nota: el código fuente del plugin se encuentra bajo `pilots/` y no se despliega por el workflow FTP actual. El ZIP de instalación contiene solo los archivos de ejecución, no los tests. La cuenta de servicio debe estar limitada a lectura en Spring Boot antes de ampliar su uso. No se han tocado los permisos de las páginas de WordPress.
+
+## Fase 2 (v0.4.0, rama independiente; no desplegada)
+
+Se añaden las dos consultas privadas «Buscar Reserva» e «Informe por Fechas», conservando el acceso a la página privada de WordPress (IDs 3732 y 2012) y verificando también el rol administrador de la API. Se migran los cinco HTML de gestión de liga, divisiones, jugadores, parejas y resultados.
+
+La autorización de gestión es **el rol en la API**, no el rol de WordPress. Cada operación obtiene el usuario desde la sesión WordPress, consulta `/usuarios/buscar?username=...`, verifica que el `username` coincida y exige `rolName=administrador`. No se guarda el rol entre peticiones. Los roles WordPress `administrator` y `gestor_liga` se conservan según el mapeo existente, pero la comprobación definitiva es la API. Un socio autenticado sin rol administrador no puede operar. La escritura solo acepta operaciones, verbos, IDs y campos previamente definidos. No se repiten automáticamente POST, PUT o DELETE tras un fallo de autenticación o transporte.
+
+Los HTML conservan su diseño, sus callbacks jQuery y sus shortcodes. Solo cambian la conexión y el tratamiento de textos interpolados. Los endpoints de gestión son servidores WordPress, no URLs directas de la API. La cuenta de servicio debe estar expresamente autorizada para las operaciones que se prueben; no se utiliza una contraseña compartida desde el navegador.
+
+Pruebas: contrato PHP con 105 comprobaciones, incluidas denegación de invitados/deportistas, usuario de API diferente, verbos/IDs indebidos, lectura de informes sin campos adicionales, escritura ficticia y no reintento de mutaciones; cliente JS con operaciones cerradas, origen y nonce. Comprobar los cinco listados de gestión y dos privados con cuentas autorizadas antes de cualquier prueba de escritura. No crear/borrar datos reales para verificar. Las autorizaciones del proxy no sustituyen el control de acceso de Spring Boot: mientras existan clientes directos y la credencial antigua, continúan los riesgos de esos caminos. Quedan fuera de esta fase las restantes páginas y la rotación.
+
+**Orden del despliegue:** instalar primero la versión 0.4 del plugin, validar el piloto y las rutas nuevas (sin mutar datos), y solo después autorizar el merge de los siete HTML a main. La actualización del plugin no debe cambiar páginas ni shortcodes. El workflow FTP actual se ejecutará al mergear HTML; no se debe modificar ese workflow.
