@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Club Pádel Plugin
  * Description: Pasarela segura entre WordPress y la API del Club Pádel Andújar.
- * Version: 0.8.0
+ * Version: 0.8.1
  * Requires PHP: 7.4
  */
 defined('ABSPATH') || exit;
@@ -189,7 +189,7 @@ final class Club_Padel_Plugin {
 
     public static function global_client() {
         // This is static, cache-safe configuration. The user-specific nonce is retrieved only when a protected action is invoked.
-        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.8.0', false);
+        wp_enqueue_script('cp-global-api', plugins_url('club-api.js', __FILE__), array(), '0.8.1', false);
         $routes = array();
         foreach (array('ligas','divisiones','resultados','clasificacion','puntos-jugadores','puntos-parejas','mis-reservas','buscar-reserva','informe-fechas') as $route) {
             $routes[$route] = rest_url(self::GLOBAL_NS.'/'.$route);
@@ -756,7 +756,7 @@ final class Club_Padel_Plugin {
             'sin-pareja-crear'=>array('POST',true),'sin-pareja-editar'=>array('PUT',false),'sin-pareja-eliminar'=>array('DELETE',false),
             'master'=>array('GET',true),'master-admin'=>array('GET',false),'master-crear'=>array('POST',true),
             'master-editar'=>array('PUT',false),'master-eliminar'=>array('DELETE',false),
-            'parejas-partido'=>array('GET',false),'resultado-crear'=>array('POST',false));
+            'parejas-partido'=>array('GET',true),'resultado-crear'=>array('POST',true));
     }
 
     public static function league_routes(){
@@ -767,12 +767,12 @@ final class Club_Padel_Plugin {
         }
     }
 
-    private static function league_public_limit(){
-        // Public registration remains available; bound repeated attempts without storing raw IPs.
+    private static function league_public_limit($scope='signup'){
+        // Bound repeated public writes without storing raw IPs; results and signups have independent counters.
         // Do not trust a caller-supplied forwarding header.
         $ip=$_SERVER['REMOTE_ADDR']??'';
         if(!is_string($ip)||!filter_var($ip,FILTER_VALIDATE_IP))return true;
-        $key='cp_signup_'.hash_hmac('sha256',$ip,wp_salt('nonce'));
+        $key='cp_'.$scope.'_'.hash_hmac('sha256',$ip,wp_salt('nonce'));
         $count=(int)get_transient($key);
         if($count>=20)return false;
         set_transient($key,$count+1,300);
@@ -872,9 +872,9 @@ final class Club_Padel_Plugin {
             return self::booking_response(self::league_pairs($liga,$division));
         }
         if($op==='resultado-crear'){
-            // The club permits any authenticated WordPress member to enter a score.
-            // There is no Jugador -> WordPress identity mapping, so do not claim pair ownership.
+            // The club's public score form intentionally permits guests, without exposing API credentials.
             $body=self::league_result_body($request->get_json_params());if(is_wp_error($body))return $body;
+            if(!self::league_public_limit('result'))return new WP_Error('cp_result_limit','Demasiados resultados enviados. Inténtalo más tarde.',array('status'=>429));
             $pairs=self::league_pairs($body['ligaId'],$body['divisionId']);if(is_wp_error($pairs))return $pairs;
             $ids=array_column($pairs,'parejaId');
             if(!in_array($body['pareja1Id'],$ids,true)||!in_array($body['pareja2Id'],$ids,true))return self::admin_invalid(400);
