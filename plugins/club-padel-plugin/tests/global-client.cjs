@@ -46,8 +46,9 @@ await api.league('sin-pareja-crear',{}, {jugador:'Fixture',telefono:'600000000',
 assert.equal(calls[calls.length-1].url,origin+'/league/sin-pareja-crear');assert.equal(calls[calls.length-1].opts.method,'POST');
 assert.equal(calls[calls.length-1].opts.headers['X-WP-Nonce'],undefined);
 await api.league('sin-pareja-admin');assert.ok(calls[calls.length-1].opts.headers['X-WP-Nonce']);
-await api.league('parejas-partido',{liga_id:15,division_id:3});assert.ok(calls[calls.length-1].url.endsWith('parejas-partido?liga_id=15&division_id=3'));
-await api.league('resultado-crear',{}, {ligaId:15});assert.equal(calls[calls.length-1].opts.method,'POST');assert.ok(calls[calls.length-1].opts.headers['X-WP-Nonce']);
+n=calls.length;
+await api.league('parejas-partido',{liga_id:15,division_id:3});assert.ok(calls[calls.length-1].url.endsWith('parejas-partido?liga_id=15&division_id=3'));assert.equal(calls[calls.length-1].opts.headers['X-WP-Nonce'],undefined);
+await api.league('resultado-crear',{}, {ligaId:15});assert.equal(calls[calls.length-1].opts.method,'POST');assert.equal(calls[calls.length-1].opts.headers['X-WP-Nonce'],undefined);assert.equal(calls.length,n+2,'Public score form does not request WordPress session');
 n=calls.length;await assert.rejects(api.league('master-eliminar',{id:'1&other=2'}));assert.equal(calls.length,n);
 assert.equal(api.escapeHtml('<x "a" \'b\'>'),'&lt;x &quot;a&quot; &#39;b&#39;&gt;');
 assert.ok(calls.every(x=>!Object.keys(x.opts.headers||{}).some(k=>k.toLowerCase()==='authorization')));

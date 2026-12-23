@@ -52,8 +52,8 @@ Mis Clases y Pagos de Clases usan `classes/*`, siempre con sesión WordPress y n
 
 La lista de clases futuras conserva los nombres visibles; el histórico se limita a la participación propia o a las clases del entrenador, y los estados de pago no se devuelven en la lista general. No se modifican cuentas ni datos reales.
 
-### Liga e inscripciones públicas (0.8.0)
+### Liga e inscripciones públicas (0.8.1)
 
 - El visitante puede consultar las inscripciones y apuntarse sin iniciar sesión, como antes. El servidor fija Liga/Master, limita intentos repetidos y no publica teléfonos ni IDs de inscripción. La edición y borrado requieren gestión de liga de WordPress (administrador o gestor de liga).
-- Cualquier usuario autenticado de WordPress puede registrar partidos; no se presupone que sea uno de los jugadores porque no existe una relación Jugador/usuario de WordPress. Se comprueba que las parejas sean distintas y pertenezcan a la liga y división, y que los marcadores sean válidos. El servidor no reenvía automáticamente una escritura cuyo resultado sea incierto.
+- Cualquier visitante puede consultar las parejas y registrar partidos sin iniciar sesión, tal como funcionaba antes. La API sigue autenticada mediante el JWT del servidor; se limitan envíos repetidos por IP con un contador independiente del de inscripciones. Se comprueba que las parejas sean distintas y pertenezcan a la liga y división, y que los marcadores sean válidos. El servidor no reenvía automáticamente una escritura cuyo resultado sea incierto.
 - Las pruebas de contrato usan datos ficticios y no llaman a producción.
