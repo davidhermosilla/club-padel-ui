@@ -197,7 +197,7 @@
   const leagueOps={contexto:['GET',true],'sin-pareja':['GET',false],'sin-pareja-admin':['GET',true],
     'sin-pareja-crear':['POST',false],'sin-pareja-editar':['PUT',true],'sin-pareja-eliminar':['DELETE',true],
     master:['GET',false],'master-admin':['GET',true],'master-crear':['POST',false],'master-editar':['PUT',true],
-    'master-eliminar':['DELETE',true],'parejas-partido':['GET',true],'resultado-crear':['POST',true]};
+    'master-eliminar':['DELETE',true],'parejas-partido':['GET',false],'resultado-crear':['POST',false]};
   async function league(operation,params={},body){
     if(!Object.prototype.hasOwnProperty.call(leagueOps,operation)||!cfg.league)throw new Error('Operación de liga no permitida');
     const [verb,secure]=leagueOps[operation];const u=localUrl(cfg.league);
