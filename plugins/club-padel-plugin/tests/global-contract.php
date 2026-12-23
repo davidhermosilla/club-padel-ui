@@ -400,6 +400,7 @@ fwrite(STDOUT,"PASS $count combined assertions (including class ownership, enrol
 $routes=array();Club_Padel_Plugin::league_routes();
 check(count($routes)===13,'Thirteen explicit league routes');
 check($routes['/league/sin-pareja-crear']['permission_callback']==='__return_true'&&$routes['/league/master-crear']['permission_callback']==='__return_true','Guest signup intentionally remains public');
+check($routes['/league/parejas-partido']['permission_callback']==='__return_true'&&$routes['/league/resultado-crear']['permission_callback']==='__return_true','Guest score form routes intentionally public');
 $loggedIn=false;$wpRoles=array('subscriber');$_SERVER['REMOTE_ADDR']='192.0.2.1';
 $record=array('id'=>14,'jugador'=>'Fixture','telefono'=>'600000000','torneo'=>'Liga','categoria'=>'');
 $queue[]=response(200,array($record));
@@ -413,7 +414,7 @@ $n=count($requests);
 $v=Club_Padel_Plugin::league_dispatch('sin-pareja-eliminar',new FakeRequest(array('id'=>14),'DELETE'));
 check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n,'Guest cannot delete a signup');
 $v=Club_Padel_Plugin::league_dispatch('resultado-crear',new FakeRequest(array(),'POST',array()));
-check(is_wp_error($v)&&count($requests)===$n,'Guest cannot register a result');
+check(is_wp_error($v)&&count($requests)===$n,'Malformed guest result rejected before upstream');
 $signup=$record;unset($signup['id']);
 $queue[]=response(201,$record);
 $v=Club_Padel_Plugin::league_dispatch('sin-pareja-crear',new FakeRequest(array(),'POST',$signup));
@@ -438,7 +439,7 @@ check(is_wp_error($v)&&$v->data['status']===403&&count($requests)===$n+2,'Cannot
 $queue[]=actor('socio propietario');$queue[]=response(200,array($record));$queue[]=response(204,array());
 $v=Club_Padel_Plugin::league_dispatch('sin-pareja-eliminar',new FakeRequest(array('id'=>14),'DELETE'));
 check($v->data===array('ok'=>true),'Authorized signup deletion constrained to selected tournament');
-$wpRoles=array('subscriber');
+$loggedIn=false;$wpRoles=array('subscriber');
 $cls=array(array('pareja'=>array('id'=>10),'division'=>array('id'=>3)),array('parejaId'=>11,'divisionId'=>3),array('parejaId'=>12,'divisionId'=>4));
 $pairs=array(array('parejaId'=>10,'jugador1'=>array('nombre'=>'A'),'jugador2'=>array('nombre'=>'B')),
     array('parejaId'=>11,'jugador1'=>array('nombre'=>'C'),'jugador2'=>array('nombre'=>'D')),array('parejaId'=>12));
@@ -449,12 +450,18 @@ $v=Club_Padel_Plugin::league_dispatch('parejas-partido',new FakeRequest(array('l
 check(array_column($v->data,'parejaId')===array(10,11),'Pairs restricted to league classification and division');
 $queue[]=response(200,$cls);$queue[]=response(200,$pairs);$queue[]=response(201,array('id'=>22));
 $v=Club_Padel_Plugin::league_dispatch('resultado-crear',new FakeRequest(array(),'POST',$score));
-check($v->data===array('ok'=>true)&&json_decode($requests[count($requests)-1][1]['body'],true)===$score,'Any logged WP member may register valid result');
+check($v->data===array('ok'=>true)&&json_decode($requests[count($requests)-1][1]['body'],true)===$score,'Guest may register a valid result without WordPress login');
 $queue[]=response(200,$cls);$queue[]=response(200,$pairs);$n=count($requests);
 $v=Club_Padel_Plugin::league_dispatch('resultado-crear',new FakeRequest(array(),'POST',array_merge($score,array('pareja2Id'=>12))));
 check(is_wp_error($v)&&count($requests)===$n+2,'Pair outside division cannot be recorded');
 $n=count($requests);
 $v=Club_Padel_Plugin::league_dispatch('resultado-crear',new FakeRequest(array(),'POST',array_merge($score,array('set1P1'=>8))));
 check(is_wp_error($v)&&count($requests)===$n,'Invalid score rejected before API calls');
+$resultKey='cp_result_'.hash_hmac('sha256',$_SERVER['REMOTE_ADDR'],wp_salt('nonce'));
+$signupKey='cp_signup_'.hash_hmac('sha256',$_SERVER['REMOTE_ADDR'],wp_salt('nonce'));
+check(isset($transients[$resultKey])&&isset($transients[$signupKey]),'Independent rate counters for scores and signups');
+set_transient($resultKey,20,300);$n=count($requests);
+$v=Club_Padel_Plugin::league_dispatch('resultado-crear',new FakeRequest(array(),'POST',$score));
+check(is_wp_error($v)&&$v->data['status']===429&&count($requests)===$n,'Rate-limited public result never reaches upstream');
 check(count($queue)===0,'All league fixtures used');
-fwrite(STDOUT,"PASS $count combined assertions (including public registration and authenticated results).\n");
+fwrite(STDOUT,"PASS $count combined assertions (including public registration and public results).\n");
